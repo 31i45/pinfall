@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "user_agent": "Pinfall/0.2 (contact: maintainer@pinfall.tools)",
+  "timeout_secs": 30,
+  "retry_once": true,
+  "rate_limit": {
+    "per_domain_qps": 0.5,
+    "global_qps": 2.0
+  },
+  "limits": {
+    "max_items_per_source": 200
+  },
+  "sources": [
+    {
+      "kind": "rss",
+      "id": "bbc.world",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "guardian.world",
+      "url": "https://www.theguardian.com/world/rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "aljazeera.all",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "npr.world",
+      "url": "https://feeds.npr.org/1004/rss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "france24.world",
+      "url": "https://www.france24.com/en/rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "unnews.all",
+      "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "xinhua.world",
+      "url": "https://www.xinhuanet.com/english/rss/worldrss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "people.world",
+      "url": "https://www.people.com.cn/rss/world.xml",
+      "lang_hint": "zh"
+    },
+    {
+      "kind": "rss",
+      "id": "chinanews.scroll",
+      "url": "https://www.chinanews.com.cn/rss/scroll-news.xml",
+      "lang_hint": "zh"
+    },
+    {
+      "kind": "gdelt_gkg",
+      "id": "gdelt.gkg",
+      "url": "https://data.gdeltproject.org/gdeltv2/lastupdate.txt"
+    }
+  ]
+}

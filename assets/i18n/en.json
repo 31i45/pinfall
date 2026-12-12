@@ -1,0 +1,121 @@
+{
+  "app": {
+    "title": "Pinfall"
+  },
+  "time": {
+    "day": "Day",
+    "week": "Week",
+    "month": "Month",
+    "prev": "Previous window",
+    "next": "Next window",
+    "play": "Start replay",
+    "pause": "Pause replay",
+    "range": "{start} → {end} UTC"
+  },
+  "legend": {
+    "none": "No data",
+    "low": "Low",
+    "stable": "Steady",
+    "hot": "Hot",
+    "basemap_note": "Basemap: Natural Earth 1:50m country outlines, not precise borders. Hotspots are placed from city and country anchor coordinates, not measured from the basemap.",
+    "basemap_note_short": "Natural Earth 1:50m outlines, not precise borders; hotspots from anchors"
+  },
+  "stats": {
+    "empty_window": "No signal in this window",
+    "demo_notice": "Demo data covers 2026-12-10 (UTC) only",
+    "data_as_of": "Data as of {time} · {origin}",
+    "sample_grid": "Sample map · 10° resolution",
+    "coverage_complete": "Coverage complete · GDELT batches {observed}/{expected}",
+    "coverage_partial": "Partial coverage · GDELT batches {observed}/{expected}",
+    "coverage_unknown": "Coverage unknown · no GDELT batch record"
+  },
+  "hover": {
+    "keywords": "Keywords",
+    "heat": "Heat {percent}",
+    "trend": "Trend"
+  },
+  "trend": {
+    "up": "↑ Rising",
+    "flat": "→ Flat",
+    "down": "↓ Falling"
+  },
+  "state": {
+    "unknown": "No baseline",
+    "erupting": "Erupting",
+    "sustained": "Sustained",
+    "heating": "Heating",
+    "cooling": "Cooling",
+    "fading": "Fading",
+    "migrated": "Migrated"
+  },
+  "inspector": {
+    "title": "Place detail",
+    "close": "Close",
+    "keywords": "Keywords",
+    "heat_curve": "Heat curve",
+    "sources": "{sources} sources · {docs} reports",
+    "no_keywords": "No keywords",
+    "more": "{n} more",
+    "history_loading": "Loading history…",
+    "history_unavailable": "History windows unavailable",
+    "history_insufficient": "Not enough history",
+    "heat_value": "Current heat {percent}"
+  },
+  "tray": {
+    "tooltip": "Pinfall · World heat watch",
+    "show": "Show window",
+    "hide": "Hide window",
+    "always_on_top": "Always on top",
+    "click_through": "Click-through",
+    "exit": "Exit"
+  },
+  "capability": {
+    "platform_not_implemented": "not implemented on this platform"
+  },
+  "language": {
+    "zh": "中文",
+    "en": "EN"
+  },
+  "menu": {
+    "more": "More",
+    "language": "Language",
+    "compare": "Compare with previous window",
+    "compare_off": "Turn off compare"
+  },
+  "float": {
+    "title": "Pinfall float",
+    "toggle": "Float",
+    "close": "Close float",
+    "hint": "Drag to move · double-click to snap"
+  },
+  "diff": {
+    "summary": "Compare {before} → {after} · {added} added · {removed} gone · {heated} heating · {cooled} cooling",
+    "computing": "Computing…",
+    "unavailable": "This source has no history store; compare unavailable",
+    "too_few_windows": "Fewer than two saved windows",
+    "no_previous": "This is the earliest window; there is no previous window to compare",
+    "error": "Diff failed: {detail}"
+  },
+  "export": {
+    "title": "Export",
+    "open": "Export current snapshot",
+    "saved": "Exported: {path}",
+    "unavailable": "Export needs a local library",
+    "error": "Export failed: {detail}"
+  },
+  "status": {
+    "tray_unavailable": "System tray unavailable: {detail}",
+    "cjk_font_missing": "No CJK font found; switched to English UI",
+    "window_error": "Failed to load window: {detail}",
+    "settings_save_failed": "Failed to save settings: {detail}",
+    "settings_load_failed": "Settings could not be read; defaults restored: {detail}",
+    "live_loading": "Collecting live news…",
+    "live_loading_hint": "The first launch needs network access. The map opens automatically; demo data is never shown.",
+    "live_failed_title": "Live news is unavailable",
+    "live_failed": "Collection failed: {detail}",
+    "live_stale": "Live update failed; showing the last successful data: {detail}",
+    "live_retry": "Retry",
+    "live_exit": "Exit",
+    "effect_downgraded": "{effect} disabled: {reason}"
+  }
+}

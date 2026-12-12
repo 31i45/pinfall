@@ -1,0 +1,406 @@
+# Pinfall 采集层（S1）：来源、配置与合规说明
+
+本文件描述 `crates/pinfall-ingest` 的实现边界、可用来源、配置格式与全部已知偏差。
+采集层只做「取回 → 规范化 → 去重」，不做地理锚定（S2）、关键词（S3）与热度（S4）。
+
+---
+
+## 1. 边界与数据流
+
+```text
+Source（RssSource / GdeltGkgSource）
+  → RawItem             原始 URL、原始标题/摘要、发布时间、语言提示、geo_hints
+  → NormalizedDocument  canonical_url、DocId、NFC 标题、纯文本摘要、UTC 时间、Lang
+```
+
+- 全同步：`ureq` + `feed-rs` + `csv` + `zip`，不引入 async 运行时。
+- 失败一律返回 `IngestError`；网络失败、解析失败、缺字段都不会退化成空结果或假数据。
+- 测试默认离线回放；真实网络只出现在 `#[ignore]` 的手工验收测试里。
+
+---
+
+## 2. 来源矩阵
+
+`fixtures/ingest/sources.example.json` 是内置的完整公开源清单（不含付费墙、不需要账号）。
+`fixtures/ingest/sources.app.json` 是桌面默认的快速子集：只含 6 个可达 RSS，
+10 秒超时、不重试、不含 GDELT；它必须始终是完整清单的子集。桌面默认用 `app` 预设，
+单个 RSS 失败会记录警告并继续使用其余来源；全部失败才报错。完整 GDELT 仍通过
+`--sources-preset full` 或显式 `--sources` 使用。
+下表逐源记录类型、地址、语言、许可、夹具与**最近一次实测可达性**。测量条件固定为：
+2026-12-12、中国大陆网络、**未使用任何代理或翻墙手段**、单源超时 10 秒、
+UA = `Pinfall/0.2 (contact: maintainer@pinfall.tools)`；"FAIL" 一律是直连失败，
+不是没测。
+
+| id | 类型 | 地址 | 语言提示 | 许可与性质 | 夹具 | 最近可达性（2026-12-12） |
+|---|---|---|---|---|---|---|
+| `bbc.world` | RSS | `https://feeds.bbci.co.uk/news/world/rss.xml` | en | BBC 公开发布的 RSS，仅供个人阅读；正文版权归 BBC | 无 | **FAIL**：直连超时（10 s 内无响应，无 HTTP 状态） |
+| `guardian.world` | RSS | `https://www.theguardian.com/world/rss` | en | Guardian 公开 RSS；内容按其开放条款使用 | 无 | **FAIL**：直连超时 |
+| `aljazeera.all` | RSS | `https://www.aljazeera.com/xml/rss/all.xml` | en | Al Jazeera 公开 RSS；正文版权归其所有 | 无 | **FAIL**：直连超时 |
+| `npr.world` | RSS | `https://feeds.npr.org/1004/rss.xml` | en | NPR 公开 RSS，仅取元数据 | 无 | **PASS**：HTTP 200，10 条 `<item>` |
+| `france24.world` | RSS | `https://www.france24.com/en/rss` | en | France 24 公开 RSS，仅取元数据 | 无 | **PASS**：HTTP 200，24 条 `<item>` |
+| `unnews.all` | RSS | `https://news.un.org/feed/subscribe/en/news/all/rss.xml` | en | 联合国新闻公开 RSS；路径含 `subscribe` 只是路由名，无需注册或付费 | 无 | **PASS**：HTTP 200，30 条 `<item>` |
+| `xinhua.world` | RSS | `https://www.xinhuanet.com/english/rss/worldrss.xml` | en | 新华网英文版公开 RSS（XINHUANEWS World） | 无 | **PASS**：HTTP 200，20 条 `<item>` |
+| `people.world` | RSS | `https://www.people.com.cn/rss/world.xml` | zh | 人民网公开 RSS，仅取标题/摘要/链接 | `rss/people-world.xml` | **PASS**：HTTP 200，100 条 `<item>`（`pubDate` 只到日期） |
+| `chinanews.scroll` | RSS | `https://www.chinanews.com.cn/rss/scroll-news.xml` | zh | 中国新闻网公开 RSS，仅取元数据 | 无 | **PASS**：HTTP 200，30 条 `<item>` |
+| `gdelt.gkg` | GDELT GKG | `https://data.gdeltproject.org/gdeltv2/lastupdate.txt` | — | GDELT 公开开放数据（可自由使用，需署名 GDELT Project） | `gdelt/20261211090000.gkg.csv` | **PASS**：HTTP 200（319 字节清单） |
+
+覆盖口径：内置 10 个源 = 7 个国际/英文 RSS + 2 个中文 RSS + 1 个开放数据源；
+其中 **7 个本次实测可达**（NPR、France 24、UN News、新华网英文、人民网、中国新闻网、GDELT），
+**3 个不可达**（BBC、Guardian、Al Jazeera）。
+
+**这不是「主要来源全覆盖」**：Reuters 公开 RSS 已下线、AP 没有公开 RSS（见 §2.2），
+NYT / CNN / DW 在本机网络同样不可达；内置清单只保证「列出的都能合规访问」，
+不保证「覆盖了主流媒体」。要扩展覆盖，请按 §2.2 的候选表逐条实测后再加，
+并把结果同步回本表。
+
+所有条目都满足：**公开可访问、无需登录、无付费墙、不绕过任何限制**。
+Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文、不再分发全文。
+
+### 2.1 不可达源的事实与原因（如实记录）
+
+录制夹具与本次复测的机器都位于中国大陆网络环境，**未使用任何代理或翻墙手段**：
+
+- `feeds.bbci.co.uk`、`theguardian.com`、`aljazeera.com`、`api.gdeltproject.org`
+  （GDELT DOC API）、`rss.nytimes.com`、`rss.dw.com` 均直连超时；
+  BBC / Guardian / Al Jazeera 在 10 秒内**连 HTTP 状态码都拿不到**，
+  因此**没有为它们录制夹具**，也没有把它们的抓取纳入离线自动测试；
+- 可直连的域名：`people.com.cn`、`chinanews.com.cn`、`xinhuanet.com`、
+  `news.un.org`、`france24.com`、`feeds.npr.org`、`data.gdeltproject.org`；
+  夹具取自其中的人民网 RSS、阮一峰 Atom 与 GDELT 官方导出。
+
+结论与做法：
+
+- 保留 BBC / Guardian / Al Jazeera：它们本身公开且可抓取，只是当前网络到不了，
+  换网络环境后无需改配置即可用；
+- **被夹具覆盖并纳入离线自动测试**的只有人民网 RSS、阮一峰 Atom 与 GDELT GKG；
+  其余源（含本次新增的 NPR / France 24 / UN News / 新华网英文）只有联网验收证据，
+  没有夹具，不参与回放测试；
+- 任何源在启用前都要先跑 §7.3 的逐源联网验收，确认地址仍然有效。
+
+### 2.2 已实测但未纳入默认清单的候选源
+
+同一测量条件下的额外候选（**不在** `sources.example.json` 里，仅作记录）：
+
+| 候选 | 地址 | 结果 | 未纳入原因 |
+|---|---|---|---|
+| NYT World | `https://rss.nytimes.com/services/xml/rss/nyt/World.xml` | **FAIL**：直连超时 | 不可达 |
+| CNN World | `https://rss.cnn.com/rss/edition_world.rss` | **FAIL**：TLS 握手失败（`SSL connection could not be established`） | 不可达 |
+| DW World | `https://rss.dw.com/rdf/rss-en-world` | **FAIL**：直连超时 | 不可达 |
+| AP News | `https://apnews.com/hub/ap-top-news` | **FAIL**：HTTP 403 | 不是 RSS，且拒绝脚本 UA |
+| Reuters | `https://www.reutersagency.com/feed/?best-topics=world&post_type=best` | **FAIL**：HTTP 404 | Reuters 公开 RSS 已下线 |
+| 中国日报 | `https://www.chinadaily.com.cn/rss/world_rss.xml` | **FAIL**：HTTP 404 | 地址已失效 |
+| 环球网 | `https://world.huanqiu.com/rss` | **FAIL**：HTTP 404 | 地址已失效 |
+| 新华网 RSS 首页 | `https://www.news.cn/rss/` | **FAIL**：HTTP 403 | 目录页，非订阅源 |
+| 新华网时政 | `https://www.xinhuanet.com/politics/news_politics.xml` | **PASS**：HTTP 200，300 条 | 与 `xinhua.world` 同机构，避免同一媒体重复计入「独立来源」 |
+| 新浪新闻 | `https://rss.sina.com.cn/news/world/focus15.xml` | **PASS**：HTTP 200，15 条 | 门户聚合源，转载与标题党比例高，独立来源信号弱 |
+| CGTN | `https://www.cgtn.com/subscribe/rss/section/world.xml` | **PASS**：HTTP 200，50 条 | 国内对外传播源已由 `xinhua.world` 覆盖，暂不重复纳入 |
+| 联合早报 | `https://www.zaobao.com.sg/rss/realtime/world` | **PASS**：HTTP 200，342 KB | 未确认其全部正文免费，暂不纳入以免引入付费墙链接 |
+
+### 2.3 合规要点
+
+1. 全部来源均为**公开、未登录、无付费墙**的订阅地址或开放数据导出；不绕过任何反爬、
+   登录、付费或版权限制。
+2. 每个请求携带明确身份 `User-Agent`（配置项 `user_agent`），不伪装浏览器。
+3. 限速：默认每域名 0.5 QPS、全局 2 QPS（配置项 `rate_limit`），对来源压力远低于人工浏览。
+4. 只保存**元数据**（标题、摘要、链接、时间），不抓取正文，不做转载与再分发。
+5. GDELT 数据按其公开说明使用。运行时完整响应只在内存中解析，不自动写入 `data/cache/`；
+   该目录只用于开发期地图/地名预处理及人工录制夹具，不是便携包的采集缓存。
+
+---
+
+## 3. 配置格式（JSON）
+
+计划原稿写的是 `sources.toml`，但工作区契约只预声明了 `serde_json`、没有 `toml`，
+且并行会话禁止新增依赖，因此**配置格式改为 JSON**，字段语义与计划保持一致。
+
+示例见 `fixtures/ingest/sources.example.json`，读取入口 `IngestConfig::load(path)`。
+
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `version` | u16 | 必填 | 必须为 `1`，否则 `Config` 错误 |
+| `user_agent` | string | 必填 | 非空；写入每个请求的 `User-Agent` |
+| `timeout_secs` | u64 | `30` | 单次请求整体超时 |
+| `retry_once` | bool | `true` | 瞬时失败（超时、连接中断、429、5xx）是否重试一次 |
+| `rate_limit.per_domain_qps` | f64 | `0.5` | 每域名令牌桶速率 |
+| `rate_limit.global_qps` | f64 | `2.0` | 全局令牌桶速率 |
+| `limits.max_items_per_source` | usize | `200` | 每个来源最多保留条数 |
+| `sources[]` | array | 必填 | 非空；`id` 唯一且为小写 slug，地址必须是带主机名的绝对 HTTPS URL |
+
+真实传输设置 `ureq.https_only(true)`，因此请求和重定向都不能降级到明文 HTTP。GDELT
+官方 `lastupdate.txt` 仍可能列出同主机 `http://` ZIP；解析器只对同主机条目显式升级为
+`https://`，其他主机或其他非 HTTPS 地址直接报错，不会回退到明文。人民网 RSS 已于
+2026-12-12 实测 HTTPS 返回 `200 OK`，内置源与离线回放路由均使用 HTTPS。
+
+来源条目按 `kind` 区分：
+
+```json
+{"kind": "rss", "id": "people.world", "url": "https://www.people.com.cn/rss/world.xml", "lang_hint": "zh", "enabled": true}
+{"kind": "gdelt_gkg", "id": "gdelt.gkg", "url": "https://data.gdeltproject.org/gdeltv2/lastupdate.txt", "enabled": true}
+```
+
+- `lang_hint` 只作提示：语言判定优先看标题/摘要的字符构成，判不出来才退回提示。
+- `enabled` 缺省为 `true`。
+
+---
+
+## 4. GDELT 适配器的取舍
+
+### 4.1 为什么用 GKG 而不是 DOC 2.0 API
+
+计划指定 GDELT 2.0 GKG 导出，落地时逐项核对后仍按计划实现，理由与差异如下：
+
+| 项 | GKG 2.1 导出 | DOC 2.0 artlist API |
+|---|---|---|
+| 标题 | 主表**没有**标题列，部分记录在 `V2ExtrasXML` 里带 `<PAGE_TITLE>` | 有 `title` |
+| 地理线索 | `V2Locations`（含经纬度、要素类型） | 无 |
+| 时间 | `DATE`（UTC，`YYYYMMDDHHMMSS`） | `seendate` |
+| 摘要 | 无 | 无 |
+| 获取方式 | 15 分钟批次文件（zip/CSV），可离线回放 | 查询接口，按关键词/时间检索 |
+
+结论与做法：
+
+- **只用 GKG**，因为它能给出 `geo_hints`（S2 锚定的重要输入），且是稳定可回放的文件；
+- 标题一律取 `V2ExtrasXML` 的 `<PAGE_TITLE>`；**缺失即丢弃该记录**并计入
+  `GkgSkips::no_title`，绝不拿 `THEMES`、`V2Persons` 拼一个假标题；
+- 实测抽样（`20261211090000.gkg.csv`，前 837 条）：`<PAGE_TITLE>` 命中 837/837，
+  `V2Locations` 命中 657/837。夹具只保留前 6 条记录（其中 3 条带地理线索），
+  因此自动测试断言的是「≥3 条带地理线索」而不是全命中；
+- 摘要固定为 `None`：GKG 没有摘要字段，不用其他列臆造；
+- `V2Persons` / `THEMES` / `V2Tone` **不解析**：契约层 `RawItem` 没有对应字段，
+  本层不做映射，等契约扩展再谈；
+- 支持两种地址：直接给某个 `.gkg.csv` / `.gkg.csv.zip`，或给 `lastupdate.txt`。
+  固定地址始终只读取该单批样本；动态清单在完整窗口构建时会聚合窗口覆盖的所有 15 分钟批次，
+  具体边界见 §4.2。
+
+### 4.2 单批回退与完整窗口语义
+
+`Source::fetch` / `fetch_batch` 保留单批拉取语义，供 `collect --since` 等非窗口接口使用。
+`lastupdate.txt` 可能先于对应 ZIP 发布：仅当清单中的最新 GKG ZIP 返回 HTTP 404 时，
+按文件名中的 UTC 时间在最近两小时内依次尝试前 8 个 15 分钟批次（最新批次加回退候选共 9 个），
+并保持原 URL 目录不变；每次回退都会通过 `tracing::warn!` 记录不可用 URL 和下一候选 URL。
+其他 HTTP 状态、网络错误、清单或内容解析错误仍立即失败；全部 9 个候选都不可用则返回最后一次错误。
+直接配置 ZIP 地址时不做批次回退。
+
+`Pipeline::build` 改走 `Source::fetch_window`，不再把单批结果冒充完整日/周/月：
+
+- 动态清单模式先读取最新 GKG 条目，以窗口起点向下对齐的 15 分钟批次为首批，
+  以 `end` 之前最后一个 15 分钟批次为末批，按时间顺序抓取两者之间每个批次；
+  清单最新时间早于末批时立即报错。清单晚于历史窗口不影响重建，也不会多抓窗口后的批次。
+- 每条记录先按 `[start, end)` 过滤，再计入 `limit`；右边界及未来记录不会占用限额。
+  即使已经达到限额，仍会检查所有必需批次，避免后面的缺批被截断结果掩盖。
+- 任一必需批次出现 404、其他网络/HTTP 错误或解析错误，整个窗口构建失败；
+  **不在完整窗口路径上使用单批 404 回退，也不返回部分快照**。
+- 显式固定 `.gkg.csv` / `.gkg.csv.zip` 地址仍只读取该批次，并在单批内做同样的窗口过滤后限量；
+  它适合可复现抽样校准，只有调用方另行确认覆盖范围时才能把它当作完整窗口来源。
+
+### 4.3 记录级丢弃
+
+一条 GKG 记录缺少以下任一项即被丢弃，并计入 `GkgBatch::skips`（可被调用方读取）：
+
+| 原因 | 字段 |
+|---|---|
+| 列数不足 27 | `short_record` |
+| `DATE` 无法按 `%Y%m%d%H%M%S` 解析 | `bad_date` |
+| 时间早于 `since` | `too_old` |
+| 无 `<PAGE_TITLE>` | `no_title` |
+| `DocumentIdentifier` 为空 | `no_url` |
+
+这是「丢弃并计数」，不是静默降级：调用方随时可以看到丢了多少、为什么丢。
+
+---
+
+## 5. 规范化规则
+
+### 5.1 URL → `DocId`
+
+`DocId = SHA256(canonical_url)[..16]`，`canonical_url` 由 `url_norm::canonicalize` 产出：
+
+1. 只接受 `http` / `https`；相对链接按来源地址解析（Atom 常见）；
+2. 主机名小写、去掉默认端口、去掉片段 `#...`（由 `url` crate 保证）；
+3. 剥离跟踪参数：`utm_*` 前缀，以及 `fbclid`、`gclid`、`dclid`、`msclkid`、`yclid`、
+   `igshid`、`mc_cid`、`mc_eid`、`_ga`、`_gl`、`ref`、`ref_src`、`ref_url`、`referrer`、
+   `spm`、`scm`、`share_source`、`share_token`、`source`、`from`、`campaign`、`cmp`、
+   `cmpid`、`trk`、`ocid`、`sr_share`、`srsltid`、`gbraid`、`wbraid`、`mkt_tok`；
+4. 其余参数**保持原顺序**，路径末尾斜杠保留——不做会合并不同页面的「优化」。
+
+### 5.2 标题与摘要
+
+- 先剥 HTML 标签（`<p>`、`<br>` 等块级标签换成空格，`<script>` / `<style>` 的内容整体丢弃），
+  再解 HTML 实体（命名 + 十进制/十六进制数字实体，未知实体原样保留），
+  最后交给 `pinfall_types::normalize_title` 做 NFC + 空白折叠；
+- 标题规范化后为空 → `IngestError::MissingField { field: "title" }`，条目被拒并记录；
+- 摘要规范化后为空 → `None`，不产出空字符串。
+
+### 5.3 时间与语言
+
+- 时间统一 UTC；`feed-rs` 把只有日期的 `pubDate`（如 `2025-06-05`）归一到当日
+  `00:00:00Z`——这是来源给出的日期，不是采集时间，不做进一步「精度伪造」；
+- 来源完全没给时间 → `published_at = None`，绝不用 `fetched_at` 冒充；
+- 语言：先看标题字符构成，再看摘要，最后退回 `lang_hint`，三者都无则 `Lang::Unknown`。
+
+---
+
+## 6. 去重与限速
+
+### 6.1 去重
+
+- **URL**：`DocId` 全局唯一，重复即丢弃；
+- **标题指纹**：`SHA256(小写标题)[..16]`，只在**同一来源内部**去重。
+
+为什么标题指纹不跨来源：同一条通稿被多家媒体转载，本身就说明事件在扩散，
+而契约层 `HeatCell.independent_sources` 需要的正是「独立来源数」。跨来源合并会抹掉这个信号。
+
+### 6.2 限速
+
+- 令牌桶容量为 1（允许一次突发），按 `per_domain_qps` 与 `global_qps` 匀速放行，
+  取两者等待时间的最大值；
+- 桶的状态更新只依赖调用方传入的时刻，便于单元测试精确验证；
+- 重试：`retry_once = true` 时，仅对超时、连接中断、`429`、`5xx` 重试**一次**，
+  退避 500ms，之后仍失败则返回原始错误（`Http` / `HttpStatus`）。
+
+---
+
+## 7. 离线回放与手工验收
+
+### 7.1 夹具清单（`fixtures/ingest/`）
+
+| 文件 | 来源 | 处理 |
+|---|---|---|
+| `rss/people-world.xml` | `https://www.people.com.cn/rss/world.xml` | 保留 `<channel>` 头与前 4 条 `<item>`，仍是合法 RSS |
+| `atom/ruanyifeng-atom.xml` | `https://www.ruanyifeng.com/blog/atom.xml` | 保留全部 3 条 `<entry>` |
+| `gdelt/20261211090000.gkg.csv` | GDELT `20261211090000.gkg.csv.zip` | 解压后取前 6 条记录，制表符与 27 列原样 |
+| `sources.example.json` | — | 默认可用的公开源清单 |
+
+裁剪只为控制仓库体积，字段与编码未做任何改写（UTF-8、无 BOM、LF 换行）。
+人工录制时的原始完整响应只落在 `data/cache/`（已 `.gitignore`），不提交；正常 `--live`
+运行不会自动写入这个目录。
+
+### 7.2 自动测试（默认离线，不联网）
+
+```powershell
+$env:CARGO_TARGET_DIR = "d:\VSCode\Pinfall\target\s1"
+cargo test -p pinfall-ingest --locked
+```
+
+全部默认用例都不发起任何外部请求：
+
+| 测试 | 覆盖 |
+|---|---|
+| `cargo test -p pinfall-ingest --test replay` | `StaticTransport` 回放人民网 RSS、阮一峰 Atom、GDELT GKG |
+| `cargo test -p pinfall-ingest --test sources_config` | 内置源清单的离线配置校验（见下） |
+
+`tests/sources_config.rs` 把来源清单的硬约束变成可执行断言：
+
+- `example_sources_cover_chinese_and_non_chinese_feeds`：至少 2 个 `lang_hint=zh` 源与 2 个非中文源；
+- `example_sources_are_public_https_with_unique_ids`：全部 HTTPS、id 唯一且为小写 slug 非占位、
+  主机不是 `example.com` 之类占位、URL 不含 `/login`、`paywall` 等付费墙/登录标记，
+  `user_agent` 以 `Pinfall/` 开头并带 `contact:`；
+- `example_sources_are_documented_in_source_matrix`：每个源的 id 与地址都出现在本文 §2 的来源矩阵里，
+  防止配置与文档漂移；
+- `reachable_cn_config_is_a_subset_of_example_sources`：`sources.reachable-cn.json` 是内置清单的子集。
+- `app_config_is_a_fast_rss_only_subset`：`sources.app.json` 是完整清单的子集，只含 RSS、
+  `timeout_secs <= 15` 且 `retry_once = false`。
+
+回放缺路由是硬错误（`IngestError::MissingReplay`），不会自动回落到真实网络。
+
+### 7.3 联网验收
+
+**逐源可达性**（`tests/live_sources.rs`，`#[ignore]`）：读取 `sources.example.json`，对每个
+RSS/GDELT 源发一次真实请求，逐条打印 `id`、URL、`PASS/FAIL` 与 HTTP 状态，最后打印汇总。
+
+```powershell
+cargo test -p pinfall-ingest --test live_sources -- --ignored --nocapture
+```
+
+- 单源超时 10 秒、不重试、不使用代理，UA 取自配置；
+- 报告型：单个源失败不判错（大陆网络到部分国际源本来就不通），
+  **全部失败**才判定为测试失败并列出明细；
+- 结果要与本文 §2 的「最近可达性」列一致；不一致时先更新文档再改结论。
+
+**真实解析链路**（`replay.rs` 里的两个 `#[ignore]` 用例）：
+
+```powershell
+$env:PINFELL_LIVE = "1"
+cargo test -p pinfall-ingest -- --ignored
+```
+
+只覆盖人民网 RSS 与 GDELT `lastupdate.txt` 两条真实链路；未设置 `PINFELL_LIVE=1` 时直接跳过。
+
+### 7.4 User-Agent 不能写占位域名（实测 404）
+
+2026-12-11 用同一地址 `20261211144500.gkg.csv.zip` 实测：
+
+| 请求头 | HTTP 状态 |
+| --- | --- |
+| 不带 UA（curl 默认） | 200 |
+| `Pinfall/0.2 (+https://example.invalid/pinfall; verification)` | **404** |
+| 同 UA，强制 HTTP/1.1 | **404** |
+
+即 GDELT 侧会把含 `example.invalid` 的 UA 直接判成不存在，而报错文本长得像“批次还没发布”，
+极易被误判成数据源抖动。因此 `user_agent` 现在是硬校验项：含 `example.invalid` 的配置在
+`IngestConfig::validate` 阶段就报 `user_agent 不能使用 example.invalid 占位域名…`，
+`fixtures/ingest/*.json` 的示例也改成了真实联系方式占位。
+
+### 7.5 真实批次关键词回归语料（`fixtures/keywords/news-corpus-20261211.json`）
+
+关键词层此前只有 22 条标题的金样，真实批次的效果靠手工记录在 `docs/walkthrough.md`，
+无法在 CI 里复现。现在把真实批次本身固化成语料：
+
+- 来源：GDELT 批次 `20261211120000.gkg.csv.zip`，窗口 `2026-12-10T13:00Z..2026-12-11T13:00Z`，
+  共 **939 篇**锚定文档（与 §3 的 `docs=939 cells=536 keywords=200` 同一次采集）。
+- 内容：只保留关键词统计用得到的字段（`id`/`source`/`canonical_url`/`title`/`summary`/
+  `published_at`/`fetched_at`/`lang` 与去重后的 `places[].place`），
+  裁掉了 `geo_hints`、地点名称与坐标；`places[].name_*`/`lat`/`lon` 用占位值，
+  因为关键词层只读地点标识。759 KB。
+- 复现：`cargo test -p pinfall-keywords --test real_corpus -- --nocapture`，
+  断言窗口内关键词条数（200）、契约排序、`tf ≥ df`、日历词/功能词不进入前 30，
+  以及 christmas / monkey / rate / japan / markets 这些真实议题仍在榜上。
+- 边界：它验证的是**关键词层在这批真实文本上的行为**，不覆盖采集、锚定与热度；
+  更新语料必须同步更新测试里的期望值，属于显式改动而不是静默漂移。
+
+### 7.6 连续窗口的关键词历史基线（八日真实校准）
+
+完整构建曾在保存历史文档的同时，只把当前窗口文档传给关键词阶段，导致所有窗口的
+`burst` 都按空历史计算。现在 `Pipeline::build_and_store` 会从 `Store` 读取当前窗口起点前
+`keyword.burst_baseline_days` 天内已入库的锚定文档，当前文档按 `DocId` 排除重复；这些历史
+只作为关键词阶段输入，不进入当前窗口报道数或地点 `Baseline`。
+
+离线回归命令：
+
+```powershell
+cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documents --locked -- --nocapture
+```
+
+该测试在修复前会因关键词阶段收不到窗口前文档而失败，修复后通过。另用八个固定 GDELT
+批次连续构建过两轮，**当前有效结论以 `docs/walkthrough.md` §3.2 的八窗口表为准**
+（`heat-0.3.0` 候选，含同源同标题去重）：非零 burst 为 `0/176/190/160/182/171/173/187`，
+首日无历史仍为 0。更早一轮（去重引入前的 `run2-fixed`）曾记录 `0/190/194/188/185/180/179/190`
+以及「逐地点状态、趋势、报道数与 velocity_z 不变」，那组数字与断言**已作废、不作当前结论**：
+当前八日文档集为 6058 篇、比旧集少 1304 条同源同标题重复，输入变化使旧的「各分项不变」
+比较断言在校准中明确失败。逐窗口 docs/cells/digest、差异归因与标题样本见 `docs/walkthrough.md` §3.2。
+
+边界：八日实测库与比对脚本保存在临时目录，不是离线仓库夹具；八日也不等于配置中的完整
+28 日基线已预热。要获得完整背景，需在同一库中按时间先后积累并保存足够的历史文档；
+补录入库更早窗口后，目标窗口必须重建才能采用新增历史。
+
+---
+
+## 8. 已知偏差与契约缺口
+
+1. **配置格式**：计划写 `sources.toml`，实现为 JSON（理由见第 3 节）。
+2. **契约错误类型无网络/解析变体**：`Source::fetch` 的返回类型是
+   `pinfall_types::Result<_>`，而 `pinfall_types::Error` 只有 `InvalidConfig` / `Io` /
+   `Json` 等变体。当前用 `IngestError::to_contract_error()` 把完整错误文本装进
+   `Error::Io` 承载；需要结构化错误的调用方请直接用 `fetch_raw` / `fetch_batch`
+   （返回 `IngestError`）。
+   建议 S0 增加 `Error::Ingest { source: String, message: String }`，S1 可在一个提交内切换过去。
+3. **GDELT 标题依赖 `V2ExtrasXML`**：没有 `PAGE_TITLE` 的记录被丢弃（会计数），
+   因此 GKG 的可用条数天然小于文件记录数。
+4. **GDELT 无摘要**：`NormalizedDocument.summary` 恒为 `None`，下游必须容忍。
+5. **只有日期的 `pubDate`**：归一为当日 `00:00:00Z`（来源日期，非采集时间）。
+6. **不是主要来源全覆盖**：内置 10 个源里有 3 个（BBC / Guardian / Al Jazeera）在录制夹具的
+   大陆网络下直连超时，**没有夹具**，只有「地址公开」这一条依据；Reuters 公开 RSS 已下线，
+   AP 无公开 RSS，NYT / CNN / DW 同样不可达。覆盖证据逐条记在 §2，缺口记在 §2.2，
+   不要用「内置多个源」推导成「主流媒体齐全」。
+7. **可达性有期限**：§2 的可达性列是 2026-12-12 的单次实测，媒体会改地址、会封 UA。
+   维护方式：跑 §7.3 的逐源联网验收，把新的 id/URL/PASS-FAIL/HTTP 状态回写到 §2。

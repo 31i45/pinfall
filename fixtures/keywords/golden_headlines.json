@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "min_df": 1,
+  "cases": [
+    {
+      "title": "日本东京发生强烈地震 多地发布海啸预警",
+      "lang": "zh",
+      "expect": ["东京", "日本", "地震", "强烈", "海啸", "预警"],
+      "reject": ["的", "了", "2026"]
+    },
+    {
+      "title": "记者报道：美联储宣布加息 50 个基点",
+      "lang": "zh",
+      "expect": ["美联储", "加息", "基点"],
+      "reject": ["记者", "报道", "宣布", "50", "个"]
+    },
+    {
+      "title": "乌克兰东部停火协议正式生效 最新消息",
+      "lang": "zh",
+      "expect": ["乌克兰", "东部", "停火协议", "正式", "生效"],
+      "reject": ["最新", "消息", "的"]
+    },
+    {
+      "title": "中国科学家发现新型高温超导材料",
+      "lang": "zh",
+      "expect": ["中国", "科学家", "发现", "新型", "高温", "超导", "材料"],
+      "reject": ["的", "了"]
+    },
+    {
+      "title": "台风“海燕”登陆菲律宾 造成大面积停电",
+      "lang": "zh",
+      "expect": ["台风", "海燕", "登陆", "菲律宾", "大面积", "停电"],
+      "reject": ["的", "“", "”"]
+    },
+    {
+      "title": "欧盟通过人工智能监管法案",
+      "lang": "zh",
+      "expect": ["欧盟", "人工智能", "监管", "法案"],
+      "reject": ["的", "2026"]
+    },
+    {
+      "title": "国际油价大幅上涨 突破每桶 90 美元",
+      "lang": "zh",
+      "expect": ["国际", "油价", "大幅", "上涨", "突破", "每桶", "美元"],
+      "reject": ["90", "的"]
+    },
+    {
+      "title": "巴黎奥运会开幕式吸引全球观众",
+      "lang": "zh",
+      "expect": ["巴黎", "奥运会", "开幕式", "吸引", "全球", "观众"],
+      "reject": ["的", "了"]
+    },
+    {
+      "title": "韩国半导体出口创历史新高",
+      "lang": "zh",
+      "expect": ["韩国", "半导体", "出口", "历史", "新高"],
+      "reject": ["的", "2026"]
+    },
+    {
+      "title": "巴西亚马孙雨林火灾持续蔓延",
+      "lang": "zh",
+      "expect": ["巴西", "亚马孙", "雨林", "火灾", "持续", "蔓延"],
+      "reject": ["的", "了"]
+    },
+    {
+      "title": "Powerful earthquake strikes Tokyo, tsunami warning issued",
+      "lang": "en",
+      "expect": [
+        "power",
+        "earthquak",
+        "strike",
+        "tokyo",
+        "tsunami",
+        "warn",
+        "issu",
+        "earthquak strike",
+        "tsunami warn"
+      ],
+      "reject": ["the", "and", "https"]
+    },
+    {
+      "title": "Report: Federal Reserve raises interest rates by 50 basis points",
+      "lang": "en",
+      "expect": ["feder", "reserv", "rais", "interest", "rate", "basi", "point"],
+      "reject": ["report", "the", "by", "50"]
+    },
+    {
+      "title": "Ceasefire agreement takes effect in eastern Ukraine, officials said",
+      "lang": "en",
+      "expect": ["ceasefir", "agreement", "take", "effect", "eastern", "ukrain"],
+      "reject": ["said", "in", "the"]
+    },
+    {
+      "title": "Scientists discover new high-temperature superconductor",
+      "lang": "en",
+      "expect": ["scientist", "discov", "high", "temperatur", "superconductor"],
+      "reject": ["the", "and", "new"]
+    },
+    {
+      "title": "Typhoon Haiyan makes landfall in the Philippines",
+      "lang": "en",
+      "expect": ["typhoon", "haiyan", "make", "landfal", "philippin"],
+      "reject": ["in", "the"]
+    },
+    {
+      "title": "European Union passes artificial intelligence regulation",
+      "lang": "en",
+      "expect": ["european", "union", "pass", "artifici", "intellig", "regul"],
+      "reject": ["the", "and"]
+    },
+    {
+      "title": "Oil prices surge past 90 dollars a barrel",
+      "lang": "en",
+      "expect": ["oil", "price", "surg", "dollar", "barrel"],
+      "reject": ["past", "a", "90"]
+    },
+    {
+      "title": "Paris Olympics opening ceremony draws global audience",
+      "lang": "en",
+      "expect": ["pari", "olymp", "open", "ceremoni", "draw", "global", "audienc"],
+      "reject": ["the", "and"]
+    },
+    {
+      "title": "South Korea semiconductor exports hit record high",
+      "lang": "en",
+      "expect": ["south", "korea", "semiconductor", "export", "hit", "record", "high"],
+      "reject": ["the", "and"]
+    },
+    {
+      "title": "Wildfires continue to spread across the Amazon rainforest",
+      "lang": "en",
+      "expect": ["wildfir", "continu", "spread", "amazon", "rainforest"],
+      "reject": ["across", "to", "the"]
+    },
+    {
+      "title": "New news: contact us",
+      "lang": "en",
+      "expect": ["contact"],
+      "reject": ["new", "news", "us"]
+    },
+    {
+      "title": "AI chips",
+      "lang": "en",
+      "expect": ["ai", "chip", "ai chip"],
+      "reject": []
+    }
+  ]
+}

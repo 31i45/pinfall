@@ -1,0 +1,86 @@
+Pinfall 隐私与本地数据说明（Windows x86_64 便携包）
+==================================================
+
+1. 网络边界
+-----------
+Pinfall 没有账号、遥测、广告、崩溃上传或云同步。--demo 演示、--db 本地库和 JSON
+查看不主动联网。默认启动（不带数据路径）会运行一次实时模式：调用同目录的
+pinfall-cli.exe，用 app 预设访问可达 RSS 的 HTTPS 地址；完整 GDELT 只在显式
+--live --sources-preset full 或 --sources 时访问。其他子命令使用离线夹具或本地数据。
+
+实时模式会把配置中的 User-Agent 发给来源站点，网络提供方和来源站点仍可按通常
+网络规则看到 IP、请求时间与 URL。请求与重定向均限制为 HTTPS。不要把密码、
+令牌或私人信息放进来源 URL；错误文本和 CLI 日志可能包含完整请求 URL。
+Pinfall 不抓取新闻全文，响应体在内存中解析，不自动写入运行缓存。
+
+2. 本地保存什么、保存在哪里
+---------------------------
+相对路径以启动命令时的工作目录为基准，不是以 exe 所在目录隐式固定：
+
+- %LOCALAPPDATA%\Pinfall\pinfall-live.sqlite：桌面默认实时库。包含当前日窗口采集到的
+  新闻标题、摘要、规范化 URL、发布时间、采集时间、地理锚定结果与热度快照。
+- %LOCALAPPDATA%\Pinfall\logs\pinfall.log：默认实时模式的 CLI 日志；
+  快照镜像在 %LOCALAPPDATA%\Pinfall\snapshots\pinfall-live.sqlite\。
+- data/pinfall.sqlite：显式 --db 的默认 SQLite。包含新闻标题、摘要、规范化 URL、发布时间、
+  采集时间、地理锚定结果、原始/规范化/锚定 JSON、热度快照和运行记录。
+- data/pinfall.sqlite-wal、-shm、-journal：SQLite 可能产生的 sidecar。
+- data/snapshots/pinfall.sqlite/：该数据库独立的快照 canonical JSON、
+  .mirror-intent 恢复意图和崩溃时可能遗留的隐藏 .tmp 文件。目录使用完整数据库
+  文件名，因此同目录的 a.db 与 a.sqlite 也不会共享镜像。
+- data/logs/pinfall.log：CLI 文件日志。--db 和 --log-dir 可分别改变数据库与
+  日志位置。日志默认 INFO；PINFALL_LOG=debug 会记录更多诊断信息。
+- 导出：只写入 --out 指定的位置；省略时写入当前目录。导出的 JSON/CSV 同样
+  包含新闻元数据，PNG 是地图图像。
+- 桌面设置：仅在用户切换语言时写 %APPDATA%\Pinfall\settings.json，内容只有
+  语言偏好。保存使用同目录 create_new 临时文件、write_all、sync_all 和 rename；
+  崩溃时可能留下 .settings.json.<进程号>.<序号>.tmp。设置损坏或不可读不会阻止启动，
+  应用恢复默认语言并显示警告；文件不存在则无警告。非 Windows 代码路径使用
+  XDG_CONFIG_HOME 或 HOME 下的 pinfall/settings.json（这些平台尚未真机验收）。
+  桌面应用不写浏览历史；默认实时模式会通过 pinfall-cli.exe 写上述 CLI 日志，
+  --demo 与显式 --db/JSON 查看不写。
+- 系统临时目录中的 pinfall-read-only-v1-<规范源路径摘要>-<进程与序号>：桌面查看
+  SQLite 时为保护源 DB/WAL/SHM 而创建的私有副本，包含主库、WAL 和可能的回滚日志；
+  SHM 只在副本内重建。历史时间轴的一批窗口共用一次私有副本，单个窗口的主动读取仍会
+  刷新副本；正常打开或读取结束即删除整个副本目录。进程强制退出、崩溃或操作系统删除失败
+  可能留下副本，随后可用下述 clear 按源库选择性清除。
+
+自定义 --sources 配置文件保留在用户原来的位置，Pinfall 不复制它。源码构建的
+地图/地名预处理工具另有 data/cache/ 下载缓存；该缓存不是便携包运行流程的一部分。
+
+3. 保留规则与删除
+-----------------
+数据库、长期快照、导出和语言设置不会按时间自动删除；保留到用户明确删除。
+只读临时副本不是长期存储，正常读取结束即删除，异常遗留由下述 clear 管理。
+CLI 日志在每次启动时检查：当前文件达到 1 MiB 就轮替为 pinfall.log.1，
+只保留一个上一轮文件；单次进程运行中不按大小切分，因此这不是严格的实时
+磁盘用量上限。
+
+关闭正在使用数据库的桌面应用和其他 CLI 后，在便携包目录执行：
+
+  .\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs clear --yes
+
+默认实时模式的数据用另一个路径：
+
+  .\pinfall-cli.exe --db "$env:LOCALAPPDATA\Pinfall\pinfall-live.sqlite" --log-dir "$env:LOCALAPPDATA\Pinfall\logs" clear --yes
+
+该命令先删除系统临时目录中当前版本、严格匹配该库规范源路径摘要的只读临时副本，
+再删除上述指定数据库及其 -wal/-shm/-journal、该库独立 snapshots/<完整数据库文件名>/
+子目录中严格匹配生成规则的 snapshot JSON、恢复意图及其临时文件，以及指定的两份 CLI
+日志。临时副本或主库删除失败会立即停止，后续其他删除失败也会以非零退出码报告；没有
+--yes 会拒绝操作，成功后可重复执行，重试不会重建数据库。其他数据库及其独立镜像和只读
+副本不受影响，即使它们在不同目录中具有相同文件名；相似命名、非法日期或无法证明归属的
+旧格式用户文件与目录也不按生成物处理。
+
+旧版本若曾直接写入共享 snapshots/ 根目录，那些文件无法证明属于哪个数据库，clear
+不会猜测删除；必须先核对所有旧数据库，再手工迁移或删除。
+
+clear 不删除导出、来源配置、桌面语言设置及其可能遗留的临时文件，也不删除用户放入
+snapshots/ 的无关文件或清空整个目录。需要删除语言设置时，退出桌面应用后手动删除上述
+settings.json；核对为本次崩溃遗留后再手动删除对应设置临时文件。导出和用户配置由用户按
+各自路径管理。
+
+4. 删除边界
+-----------
+删除是操作系统级文件删除，不承诺对 SSD、文件系统快照、回收站、备份、搜索
+索引、同步盘或已复制文件做安全擦除。SHA256 校验只验证发布包内容完整性，
+不证明发布者身份；当前 Windows 包未做 Authenticode 签名。

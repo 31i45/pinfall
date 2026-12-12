@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "user_agent": "Pinfall/0.2 (contact: maintainer@pinfall.tools)",
+  "timeout_secs": 30,
+  "retry_once": true,
+  "rate_limit": {
+    "per_domain_qps": 0.5,
+    "global_qps": 2.0
+  },
+  "limits": {
+    "max_items_per_source": 200
+  },
+  "sources": [
+    {
+      "kind": "rss",
+      "id": "people.world",
+      "url": "https://www.people.com.cn/rss/world.xml",
+      "lang_hint": "zh"
+    },
+    {
+      "kind": "gdelt_gkg",
+      "id": "gdelt.gkg",
+      "url": "https://data.gdeltproject.org/gdeltv2/lastupdate.txt"
+    }
+  ]
+}

@@ -1,0 +1,308 @@
+# Pinfall
+
+**全球新闻热度关键词地图 / News Keyword Heatmap**
+
+把公开新闻信号转换成可复现的「地点 × 时间窗口 × 关键词 × 热度」空间统计视图，
+再用 index-0 风格的点阵世界地图呈现热点的出现、聚集、迁移与消退。
+
+![Pinfall 主窗口](docs/images/live-main.png)
+
+它**不是**新闻客户端、AI 阅读器、聚合工具或 OSINT 工坊，而是一层常驻桌面的、
+低干扰的背景感知：无大模型、无账号、本地优先。默认启动会先采集一次实时 RSS 再打开地图；
+`--demo` 保留为完全离线的演示入口。
+
+## 1. 能做什么
+
+- **采集**：RSS/Atom 与 GDELT 2.0 GKG，限速、URL 规范化、按 `DocId` 去重。
+- **锚定**：GeoNames + Natural Earth 预处理的地名库，中英别名、规则打分与消歧，
+  置信度不足时上卷到国家。
+- **统计**：中英关键词（jieba 分词 + 英文词干统计、表层词形展示）、TF-IDF、突增率。
+- **热度**：coverage / sources / velocity / recency / concentration 五项加权，
+  保留每个分项用于解释；`concentration` 使用当前窗口逐关键词、逐地点 TF 的 Top1 占比，
+  没有局部关键词统计时才退回来源集中度，不以全局 TF 冒充；状态与趋势按阈值判定。
+- **呈现**：点阵世界地图、悬停浮现、检查器（固定 28 天热度曲线 + Top 5 关键词）、
+  无边框浮窗（记住上次位置）、托盘（隐藏/置顶/点击穿透）、中英双语、地图对比模式（叠加上一窗口的新增/消失/
+  升温/降温标记）、单一快照导出（canonical HeatField JSON + 原生保存对话框）。
+- **可复现**：canonical JSON（4 位小数、键字典序、确定性排序）+ SHA256 摘要，
+  同一输入重跑字节一致；离线夹具让无网络环境也能验收。
+
+## 2. 快速开始
+
+Windows x86_64 便携包解压后无需 Rust 或源码，可直接运行；完整命令、SHA256 校验、
+真实来源和清除步骤见包内 `QUICK_START.txt` 与 `PRIVACY.txt`：
+
+```powershell
+# 默认：联网采集当前日窗口，写入 %LOCALAPPDATA%\Pinfall\pinfall-live.sqlite，然后打开地图
+.\pinfall-app.exe
+
+# 完全离线的演示数据
+.\pinfall-app.exe --demo
+
+# 离线构建与导出（显式库路径）
+.\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs build --window day
+New-Item -ItemType Directory -Force data\out | Out-Null
+.\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs export --format png --out data\out
+.\pinfall-app.exe --db data\pinfall.sqlite
+```
+
+开发期从源码运行：
+
+```powershell
+# 1. 默认实时模式（需要同目录 pinfall-cli.exe；开发期先构建它）
+cargo build -p pinfall-cli --release
+cargo run -p pinfall-app --release
+
+# 1b. 演示数据直接看界面（完全离线）
+cargo run -p pinfall-app --release -- --demo
+
+# 2. 离线跑通一整条流水线（内嵌夹具，不需要网络）
+cargo run -p pinfall-cli --release -- --db data/pinfall.sqlite build --window day
+New-Item -ItemType Directory -Force data/out | Out-Null
+cargo run -p pinfall-cli --release -- --db data/pinfall.sqlite export --format png --out data/out
+
+# 3. 用真实来源构建（需要可访问 RSS/GDELT 的网络）
+#    app 预设只取可达 RSS，10 秒超时、不重试，适合桌面启动
+cargo run -p pinfall-cli --release -- --db data/live.sqlite build --window day `
+  --live --sources-preset app
+
+#    完整清单含 GDELT，按日窗口会下载当天全部批次，耗时明显更长
+cargo run -p pinfall-cli --release -- --db data/live-full.sqlite build --window day `
+  --live --sources fixtures/ingest/sources.example.json
+
+# 4. 用本地库启动桌面应用（真实快照，时间轴按库内窗口回放）
+cargo run -p pinfall-app --release -- --db data/live.sqlite
+
+# 5. 用导出的单个快照启动（离线只读）
+cargo run -p pinfall-app --release -- data/out/pinfall-day-20261210-heatfield.json
+```
+
+桌面端数据源按扩展名选择：`--db`/`.sqlite`/`.db` 读取本地库（`pinfall-cli` 写出的真实快照，
+窗口列表来自库内已保存的快照，因此时间轴回放的是真实多窗口）；`.json` 读取单个快照。
+库为空、窗口缺失或快照摘要不一致都会显式报错并退出，不会静默退回演示数据。
+
+不带数据路径时默认是实时模式：`pinfall-app` 调用同目录 `pinfall-cli.exe`，用 app 预设
+（可达 RSS、10 秒超时、不重试）采集当前日窗口，写入
+`%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`，成功后再打开地图；首次启动需要联网。
+单个 RSS 失败会记录警告并继续使用其余来源；全部失败且没有上次成功数据时显示错误层，
+不会退回演示。`--demo` 才是完全离线的演示入口。
+
+`--live` 需要一份采集配置（JSON）：来源清单、限速、User-Agent。格式与合规说明见
+[docs/sources.md](docs/sources.md)。省略 `--sources` 时依次读取 `PINFALL_SOURCES`
+指定的文件、`--sources-preset` 选中的内嵌清单（`app` 或 `full`），不依赖源码树。
+
+## 3. 仓库结构
+
+```text
+crates/
+├─ pinfall-types/     契约：领域类型、HeatField schema v2、错误、确定性规则（冻结）
+├─ pinfall-ingest/    S1 采集：RSS/Atom + GDELT GKG、限速、规范化、去重
+├─ pinfall-geo/       S2 地理：GeoNames/Natural Earth 预处理 + 别名匹配与上卷
+├─ pinfall-keywords/  S3 关键词：中英分词、TF-IDF、突增
+├─ pinfall-heat/      S4 热度：五项融合、基线 z-score、状态机
+├─ pinfall-mapgen/    S5 地图资产：Natural Earth → PFGRID v1 点阵
+├─ pinfall-render/    S6 渲染：wgpu 实例化点阵、动效、拾取、离屏快照
+├─ pinfall-platform/  S7 平台：置顶/点击穿透/托盘/原生保存对话框
+├─ pinfall-app/       S7 外壳：eframe 主窗、时间轴回放、检查器、浮窗、地图对比、单一导出、i18n
+├─ pinfall-store/     S8 存储：SQLite、快照、查询、导出
+├─ pinfall-pipeline/  S8 编排：采集→锚定→关键词→热度→快照
+└─ pinfall-cli/       S8 命令行：collect/build/export/replay/diff/bench/clear
+```
+
+依赖方向严格单向：`pinfall-types` ← 全部；`ingest/geo/keywords → heat → pipeline → store/cli`；
+`mapgen → 资产 → render ← app`；`platform ← app`；`store ← app`（桌面端以只读方式读取本地
+快照，不经 pipeline）。`app`/`render` 只认 `HeatField` 与 `HeatFieldSource`，不依赖具体后端。
+
+## 4. 确定性与隐私
+
+- 全链路 UTC，本地时区只在 UI 层出现；浮点统一量化到 4 位小数，`HashMap` 迭代序
+  不参与输出，canonical JSON 的键为字典序。外部 JSON 会先在 `f64` 中拒绝超过 4 位的小数，
+  再窄化为 `f32`，包括 `0.420000001` 这类窄化后看似合法的输入。RFC3339 小数秒在自定义
+  窗口、文档索引和镜像文件名中保留，不会把同秒窗口合并或错收半开边界外文档。
+- 快照记录 `algo_version`、`config_hash`、`digest`，读取时三层校验；版本或配置不符
+  会明确报错，拒绝把过期数据静默送进 UI。
+- 没有账号、遥测或上传；`--demo` 与显式本地查看不主动联网。默认启动会运行一次
+  `--live --sources-preset app`，访问配置的 HTTPS RSS 来源并发送配置的 User-Agent；
+  完整 GDELT 只由显式 `--live --sources-preset full` 或 `--sources` 触发。来源站点和网络
+  提供方仍能看到通常的请求元数据。
+- 新闻元数据、快照与运行记录保存在本地 SQLite 和快照镜像目录；实时模式的库与日志在
+  `%LOCALAPPDATA%\Pinfall\`，显式 `--db` 的库仍在指定路径。运行响应不自动写入采集缓存；
+  CLI 日志达到 1 MiB 后在下次启动轮替，只留一份上一轮。数据不按时间自动删除，
+  可用 `pinfall-cli ... clear --yes` 删除当前数据库、生成镜像和日志。桌面语言设置损坏或不可读时
+  恢复默认值并显示警告；保存走同目录临时文件、同步与 rename。准确路径、保留规则与删除边界见
+  [docs/privacy.txt](docs/privacy.txt)。
+- 主流程不含 LLM 调用，也不需要任何 API Key。
+
+## 5. 数据来源与许可
+
+| 来源 | 性质 | 用途 |
+|---|---|---|
+| RSS/Atom（人民网、中国新闻网等） | 公开订阅，正文版权归原媒体 | 只取标题/摘要/链接/时间 |
+| GDELT 2.0 GKG | 开放数据，需署名 GDELT Project | 事件与地理信号 |
+| GeoNames | CC BY 4.0 | 城市、行政区、别名 |
+| Natural Earth | Public Domain | 国界、国家中心、地图轮廓 |
+
+Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-MIT) 与
+[LICENSE-APACHE](LICENSE-APACHE)。GeoNames、Natural Earth、GDELT 与 RSS 元数据的署名边界见
+[NOTICE](NOTICE)；便携发布包还会携带锁定依赖图生成的 `THIRD_PARTY_INDEX.csv` 和对应许可证全文。
+
+逐条许可、限速与合规要点见 [docs/sources.md](docs/sources.md)；地图资产来源见
+[docs/map-asset.md](docs/map-asset.md)。
+
+## 6. 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/contracts.md](docs/contracts.md) | 冻结契约：HeatField schema、排序/浮点/ID 规则、PFGRID v1、trait 语义 |
+| [docs/design-tokens.md](docs/design-tokens.md) | 视觉令牌与配色来源 |
+| [docs/sources.md](docs/sources.md) | 采集来源清单、许可、JSON 配置、GDELT 取舍 |
+| [docs/map-asset.md](docs/map-asset.md) | 点阵地图资产生成与校验 |
+| [docs/geo-coverage.md](docs/geo-coverage.md) | 地理覆盖硬断言的判定口径、实测统计与例外清单（61 个首府例外、62 个单格国家） |
+| [docs/cli.md](docs/cli.md) | 命令行全部子命令、窗口表达式、退出码、线上模式 |
+| [docs/privacy.txt](docs/privacy.txt) | 网络边界、落盘清单、保留规则、清除命令与删除边界（随包） |
+| [docs/portable-quick-start.txt](docs/portable-quick-start.txt) | 无源码便携包快速开始（随包 `QUICK_START.txt`） |
+| [docs/performance.md](docs/performance.md) | 冷启动/空闲 CPU/内存/帧时间/体积基线（含未测项） |
+| [docs/walkthrough.md](docs/walkthrough.md) | 阶段验收矩阵、真机走查清单、真实数据联调记录、产品面收敛记录与已知偏差 |
+| [docs/backlog.md](docs/backlog.md) | 本机不能完成或不适合完成的事项：现状、原因、前置条件与验收标准 |
+| [docs/soak-test.md](docs/soak-test.md) | 长时驻留浸泡的方法、指标与独立复核口径 |
+| [docs/naming.md](docs/naming.md) | Pinfall 命名占用核查与发布前动作 |
+
+## 7. 当前状态与已知限制
+
+- 阶段状态（与 [docs/walkthrough.md](docs/walkthrough.md) §0 的阶段验收矩阵一致）：
+  阶段一、阶段二已完成；阶段三**已完成**——桌面端提供回放、地图对比模式与单一 HeatField JSON
+  导出（原生保存对话框），四格式导出与 `diff` 由 CLI 承担；阶段四**评估完成、按决策不实现**，
+  壁纸/屏保/锁屏不做，能力探测代码已在 2026-12-12 产品面收敛中删除，决策记录见
+  [docs/backlog.md](docs/backlog.md) 第 15 项。
+  「已完成」只表示对应能力有可复现证据，**不代表覆盖全量**：本机不可能完成或不适合完成的事项
+  （Linux/macOS 与 Windows ARM64、干净 VM、代码签名、远端 CI、真实断电、480 分钟浸泡、
+  admin2/区县、61 个首府例外、62 个单格国家、`< 400 ms` 冷启动、浮窗扩展、三个不可达源、
+  默认实时模式跨网络启动，共 14 项）逐条写在 [docs/backlog.md](docs/backlog.md)，
+  含现状、原因、前置条件与验收标准。
+- 功能完成门禁（不是长时浸泡）：`cargo test --workspace --locked`、`cargo clippy --workspace
+  --all-targets --locked -- -D warnings`、`cargo fmt --all -- --check`、
+  `cargo run -p pinfall-mapgen -- --verify`，以及地理覆盖断言与来源配置校验；
+  `.github/workflows/ci.yml` 已按此顺序定义并可在本机逐步执行，远端尚未实跑
+  （待办见 [docs/backlog.md](docs/backlog.md) 第 5 项）。长时浸泡只作发布后的可选观察项。
+- 已打通：采集 → 规范化 → 锚定 → 关键词 → 热度 → 快照 → 导出 → 桌面渲染，
+  离线与线上（`--live`）两条路径都可运行。构建会合并库内同窗口文档与本次抓取文档（按 `DocId`
+  去重），桌面端右下显示完整/部分/未知三态覆盖摘要。2026-12-12 本机
+  `cargo test --workspace --locked` 为 477 个测试通过、0 失败、3 个联网用例 ignored。
+- 默认体验已是实时新闻：不带数据路径启动时，GUI 先显示加载层，调用同目录
+  `pinfall-cli.exe --sources-preset app` 采集当前日窗口，成功后再打开地图；单个 RSS
+  失败会跳过并记录警告，全部失败且没有上次成功数据时显示错误层，不退回演示。
+  app 预设只含 6 个可达 RSS，10 秒超时、不重试、不含 GDELT；完整 GDELT 仍可通过
+  `--sources-preset full` 或 `--sources` 使用，但按日窗口会下载当天全部批次，耗时明显更长。
+  默认实时库在 `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`，首次启动需要联网。
+  `--demo` 保留为完全离线的演示入口。
+- 已修复并回归：国家/州 GeoHint 误锚城市、同名城市无距离约束、AI/TV 国家码噪声、
+  `new/news/us` 停用词缺口、无基线误报 `erupting`、无托盘关窗无法退出、正式地图未内嵌。
+  运行期窗口样式已不再写 Win32（置顶与点击穿透走 eframe 视口命令）；全仓剩余的 `unsafe`
+  只集中在两个平台文件——启动失败的错误对话框（`MessageBoxW`）与原生保存对话框的 COM 封装，
+  且逐处带 SAFETY 注释。
+- 数据可信度新增回归：切窗读取失败保留旧窗口与旧图并显示错误，不再用当前时刻生成
+  合法外观的空数据；完整构建会把库内历史文档交给关键词基线，不再让所有 `burst` 恒为 0。
+  RSS/Atom 坏条目会带索引显式报错，不再静默丢弃；地点集中度使用真实局部词频；
+  超过 4 位的外部 JSON 浮点在窄化前拒绝。
+  八个固定 GDELT 日窗口在当前 `heat-0.3.0+geo-0.2.0+kw-0.2.0` 候选上的非零 burst 为
+  `0/176/190/160/182/171/173/187`，首日冷启动为 0。当前候选还启用了同源同标题去重，
+  因此文档数、部分地点、历史 z-score 与状态不能和旧候选直接等同；逐窗口数据与对比边界见
+  [docs/walkthrough.md](docs/walkthrough.md) §3.2、§5.7。这证明历史通路已产生真实结果，
+  **不等于完整 28 日基线或全部关键词精度已验收**。
+- 已知待打磨项：小城市排名必须逐条回到原文判断，不能仅凭人口排名剔除；英文关键词
+  已改为「词干统计、表层词形展示」，但词干合并本身仍会把 `busy` 与 `business`
+  归为同一条。关键词排序已用 939 篇真实语料量过两种改法（子线性 TF 会抬高稀有词、
+  按地点特异性加权对 463 个格几乎无差别），因此本轮不调权重，改为用
+  `cargo test -p pinfall-keywords --test real_corpus` 固化现状；详见
+  [docs/walkthrough.md](docs/walkthrough.md) §5.6。
+- 桌面历史预读通过 `load_many` 让一批窗口共享一个私有 SQLite 副本，不再每窗复制一次；
+  主动单窗读取仍逐次刷新。损坏或不可读的语言设置不再阻止启动，设置保存采用原子替换。
+- 真机走查已实测以下项目（含历史 P2.x 发布包；当前最终包的复验范围以
+  [docs/walkthrough.md](docs/walkthrough.md) §4.3、§6.2 为准）：单库多窗口回放、
+  日/周/月三粒度切换、浮窗独立窗口及其 `WS_EX_TOPMOST` 置顶标志与位置记忆、非管理员干净启动、
+  `--db` 显式错误（坏库/空库/不支持的扩展名/不存在的路径）、托盘右键菜单全部命令
+  （隐藏/显示、置顶、点击穿透、退出）及对应 Win32 样式回读。历史 P2.7 轮次还回读过三档尺寸、
+  窗口透明与「桌面能力」灰色禁用项，这三处界面已在 2026-12-12 产品面收敛中移除，
+  记录只作历史证据保留（[docs/walkthrough.md](docs/walkthrough.md) §8）。
+  该列表以外未验证：多显示器与混合 DPI、其他 GPU/驱动组合、只读 ACL 与只读介质、
+  真实断电与父目录持久化，见 [docs/walkthrough.md](docs/walkthrough.md) §7。
+- 平台范围：**只在 Windows x86_64 上实测**，跨平台未验证。Linux、macOS、Windows ARM64 均未验证——
+  本机没有 WSL 发行版；`cargo check --target aarch64-pc-windows-msvc` 会卡在
+  `zstd-sys` / `libsqlite3-sys` 的 C 代码编译（缺目标平台 MSVC 头文件），
+  这是工具链缺口，不是 Rust 层不兼容。三者的前置条件与验收标准见
+  [docs/backlog.md](docs/backlog.md) 第 1、2、3 项。
+- 未验证项：当前候选的 8 小时（480 分钟）连续驻留**未验证**，也没有干净 VM 或远端 CI 证据。
+  旧候选在 2026-12-12 07:42:18 +08:00
+  启动的浸泡于 5006.801 秒时提前退出，只有 84 个样本，不计为通过；历史记录中原始证据曾位于
+  `dist/package-verification-final/soak-480-final/`。当前候选已于 2026-12-12 10:54:33 +08:00
+  通过 Windows 任务计划程序重新启动采样，但该任务在 242.398 秒、5 个样本处以
+  `0xC000013A` 停止，没有完成摘要。历史记录中原始目录曾位于
+  `dist/release-candidate-20261212/soak-480/`；
+  当前没有跑满的 480 分钟证据，仍需重跑，不能声明“已验证”。本轮 60 分钟 smoke 已执行但
+  **FAIL / 未完成**：固定二进制在 3,350.061 秒（55 分 50 秒）提前退出，且 CPU 中位数 1.024%
+  与句柄漂移 +29 超阈值；证据为 `%TEMP%\pinfall-soak-smoke-60-20261212-1505\summary.json`。
+  方法与指标见 [docs/soak-test.md](docs/soak-test.md)，60 分钟不能外推为 8 小时结论；
+  该长时浸泡**不是功能完成门禁**，只是发布后的可选观察项，待办见
+  [docs/backlog.md](docs/backlog.md) 第 7 项。
+  上面提到的 `dist/package-verification-final/soak-480-final/` 与
+  `dist/release-candidate-20261212/soak-480/` 已在 2026-12-12 空间回收中删除，
+  路径只作历史记录，不能再按路径查找原始证据。
+- 明确暂不做：AI 摘要与问答、全文抓取、账号与云同步、3D 地球、壁纸/屏保层
+  （理由与重启前置条件见 [docs/backlog.md](docs/backlog.md) 第 15 项）、
+  强制锁屏、付费内容访问。
+
+## 8. 便携发布包
+
+```powershell
+pwsh scripts/package-windows.ps1
+```
+
+脚本使用 `--locked` 和 `+crt-static` 构建 release 应用与 CLI，并直接解析两个 PE 的导入表，
+硬失败拒绝动态 MSVC/UCRT 运行库家族（含 `VCRUNTIME*`、`MSVCP*`、`MSVCR*`、`UCRTBASE` 与
+`api-ms-win-crt-*`），因此便携包不要求另装 Visual C++ Redistributable。脚本校验复制前后
+二进制摘要，收集实际进入 Windows 二进制的依赖许可与字体通知，并显式复验 regex-syntax 的
+Unicode、rust-stemmers 的 Snowball、tracing-core 的 spin 嵌套许可及索引路径；同时复制、复验
+`PRIVACY.txt` 和 `QUICK_START.txt`。脚本同时校验 PE 子系统：`pinfall-app.exe` 必须为
+Windows GUI（2），`pinfall-cli.exe` 必须为控制台（3），防止 GUI 发布包重新带回启动黑窗。
+许可文本或补充映射缺失会硬失败。ZIP 按固定顺序和固定条目时间流式生成，同一输入重复
+打包应得到相同字节，并生成、复验 `dist/pinfall-windows-x86_64.zip.sha256`。CI 定义见
+[.github/workflows/ci.yml](.github/workflows/ci.yml)，包含干净检出后的测试、静态检查、
+地图资产验证、双打包逐字节比较、独立摘要复验，以及解包后的许可索引、PE 导入、隔离离线构建、
+四种导出和完整 clear/幂等复验；通过这些检查后才上传构件。工作流存在不等于远端 CI 已实跑
+（待办见 [docs/backlog.md](docs/backlog.md) 第 5 项）。
+
+`pinfall-app.exe` 使用 Windows GUI 子系统，双击或从资源管理器启动不会出现 PowerShell/
+控制台黑窗；`pinfall-cli.exe` 保留控制台子系统，供命令行构建与导出使用。默认实时模式
+要求两个 exe 放在同一目录：GUI 会调用同目录 `pinfall-cli.exe`，找不到时明确提示并给出
+`--demo` 作为离线替代，不会偷偷退回演示。打包与解包复验都会硬失败拒绝错误的 PE 子系统。
+
+本机当前候选连续两次打包均为 19,345,193 字节，ZIP SHA256 均为
+`6291de49cab2bb7cb869023931b769eeacf3950b2d053056d6671f540326d438`，并通过逐字节比较。
+
+首次公开发布计划使用 tag `v0.1.0`，并标记为 pre-release（未签名）。`.github/workflows/release.yml`
+复用 CI 的测试、Clippy、地图资产校验、双打包与独立包复验，然后发布便携 ZIP、两个 EXE 和
+`SHA256SUMS.txt`；上传后会重新下载逐项复核哈希与 PE 子系统。远端仓库尚未创建，Release URL
+以首次成功发布为准；远端资产哈希以该 Release 的 `SHA256SUMS.txt` 为准，不宣称与本机逐字节相同。
+第二次打包会复用编译缓存，因此这里证明的是同一构建输出的重复打包一致性，不冒充两次独立
+干净编译字节一致。解包后的许可、PE 导入、隔离离线 CLI、GUI/故障/WAL 与短时性能证据见
+[docs/walkthrough.md](docs/walkthrough.md) §4.3、§6.2 和
+[docs/performance.md](docs/performance.md) 第 0 节；这些本机证据不冒充干净 VM 或远端 CI 验收。
+
+**当前包尚未进行 Authenticode 代码签名。** SHA256 只能发现下载或复制后的内容变化，
+不能证明发布者身份；Windows SmartScreen 可能提示未知发布者。公开正式发布仍需使用受控
+证书签名并验证签名链，不能把本轮哈希校验当成签名已完成。证书、时间戳与签名后重新验收的
+前置条件见 [docs/backlog.md](docs/backlog.md) 第 4 项。
+
+## 9. 开发门禁
+
+```powershell
+$env:CARGO_TARGET_DIR = "d:\VSCode\Pinfall\target\s9"   # 并行会话各用独立目录
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+```
+
+`assets/` 下的地名库与地图资产是预处理的二进制产物，生成方式见
+[docs/map-asset.md](docs/map-asset.md) 与 `cargo run -p pinfall-geo --bin geo-prep -- --help`。
+release 构建会拒绝缺失或为空的地名库，不再静默嵌入空数据。只有从零引导 `geo-prep`
+自身的 release 构建才需要临时设置 `PINFALL_GAZETTEER_BOOTSTRAP=1`；生成正式资产后必须
+移除该变量，再构建发布包。

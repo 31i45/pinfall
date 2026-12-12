@@ -1,0 +1,148 @@
+{
+  "algo_version": "heat-0.3.0+geo-0.2.0+kw-0.2.0",
+  "cells": [
+    {
+      "breakdown": {
+        "concentration": 0.6,
+        "concentration_raw": 0.6,
+        "coverage": 1.0,
+        "coverage_raw": 40,
+        "recency": 0.3452,
+        "sources": 1.0,
+        "sources_raw": 5,
+        "velocity": 1.0,
+        "velocity_z": 17.5
+      },
+      "doc_count": 40,
+      "heat": 1.0,
+      "independent_sources": 5,
+      "lat": 35.6895,
+      "lon": 139.6917,
+      "name_en": "Tokyo",
+      "name_zh": "东京",
+      "place": {
+        "id": 1850147,
+        "kind": "city"
+      },
+      "state": "erupting",
+      "top_keywords": [
+        0,
+        1
+      ],
+      "trend": "up"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.1053,
+        "coverage_raw": 6,
+        "recency": 0.1569,
+        "sources": 0.25,
+        "sources_raw": 2,
+        "velocity": 0.5833,
+        "velocity_z": 0.5
+      },
+      "doc_count": 6,
+      "heat": 0.2504,
+      "independent_sources": 2,
+      "lat": 34.6937,
+      "lon": 135.5023,
+      "name_en": "Osaka",
+      "name_zh": "大阪",
+      "place": {
+        "id": 1853909,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        2
+      ],
+      "trend": "up"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 2,
+        "recency": 0.1306,
+        "sources": 0.0,
+        "sources_raw": 1,
+        "velocity": 0.25,
+        "velocity_z": -1.5
+      },
+      "doc_count": 2,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 35.0116,
+      "lon": 135.7681,
+      "name_en": "Kyoto",
+      "name_zh": "京都",
+      "place": {
+        "id": 1857910,
+        "kind": "city"
+      },
+      "state": "cooling",
+      "top_keywords": [
+        2
+      ],
+      "trend": "down"
+    }
+  ],
+  "generated_at": "2026-12-11T00:00:00Z",
+  "keywords": [
+    {
+      "burst": 4.0,
+      "df": 40,
+      "lang": "en",
+      "places": [
+        {
+          "id": 1850147,
+          "kind": "city"
+        }
+      ],
+      "term": "earthquake",
+      "tf": 60,
+      "tf_idf": 0.9
+    },
+    {
+      "burst": 3.0,
+      "df": 24,
+      "lang": "zh",
+      "places": [
+        {
+          "id": 1850147,
+          "kind": "city"
+        }
+      ],
+      "term": "地震",
+      "tf": 40,
+      "tf_idf": 0.8
+    },
+    {
+      "burst": 0.8,
+      "df": 8,
+      "lang": "en",
+      "places": [
+        {
+          "id": 1853909,
+          "kind": "city"
+        },
+        {
+          "id": 1857910,
+          "kind": "city"
+        }
+      ],
+      "term": "aftershock",
+      "tf": 12,
+      "tf_idf": 0.45
+    }
+  ],
+  "schema": 2,
+  "window": {
+    "end_utc": "2026-12-11T00:00:00Z",
+    "granularity": "day",
+    "start_utc": "2026-12-10T00:00:00Z"
+  }
+}

@@ -1,0 +1,605 @@
+{
+  "source": "offline",
+  "window": {
+    "start_utc": "2026-12-10T00:00:00Z",
+    "end_utc": "2026-12-11T00:00:00Z",
+    "granularity": "day"
+  },
+  "items": [
+    {
+      "source": "offline",
+      "url": "https://example.com/news/tokyo-quake",
+      "title": "Tokyo earthquake strikes central Japan",
+      "summary": "A strong earthquake hit near Tokyo on Tuesday morning.",
+      "published_at": "2026-12-10T08:00:00Z",
+      "lang_hint": "en",
+      "fetched_at": "2026-12-10T08:05:00Z",
+      "geo_hints": [
+        { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+      ]
+    },
+    {
+      "source": "offline",
+      "url": "https://example.com/news/japan-tsunami",
+      "title": "Japan tsunami warning after Tokyo quake",
+      "summary": "Coastal areas issued tsunami advisories after the Tokyo earthquake.",
+      "published_at": "2026-12-10T09:30:00Z",
+      "lang_hint": "en",
+      "fetched_at": "2026-12-10T09:35:00Z",
+      "geo_hints": [
+        { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+      ]
+    },
+    {
+      "source": "offline",
+      "url": "https://example.com/news/dongjing-dizhen",
+      "title": "东京地震后发布海啸预警",
+      "summary": "东京附近发生地震，沿海地区发布海啸预警。",
+      "published_at": "2026-12-10T10:15:00Z",
+      "lang_hint": "zh",
+      "fetched_at": "2026-12-10T10:20:00Z",
+      "geo_hints": [
+        { "name": "东京", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+      ]
+    },
+    {
+      "source": "offline",
+      "url": "https://example.com/news/ukraine-ceasefire",
+      "title": "Ukraine ceasefire talks resume",
+      "summary": "Negotiators returned to the table for a new ceasefire round.",
+      "published_at": "2026-12-10T12:00:00Z",
+      "lang_hint": "en",
+      "fetched_at": "2026-12-10T12:05:00Z",
+      "geo_hints": [
+        { "name": "Ukraine", "lat": 49.0, "lon": 32.0, "feature": "country" }
+      ]
+    },
+    {
+      "source": "offline",
+      "url": "https://example.com/news/wukelan-tinghuo",
+      "title": "乌克兰停火谈判重启",
+      "summary": "乌克兰方面确认新一轮停火谈判已经开始。",
+      "published_at": "2026-12-10T13:00:00Z",
+      "lang_hint": "zh",
+      "fetched_at": "2026-12-10T13:05:00Z",
+      "geo_hints": [
+        { "name": "乌克兰", "lat": 49.0, "lon": 32.0, "feature": "country" }
+      ]
+    },
+    {
+      "source": "offline",
+      "url": "https://example.com/news/london-aftershock",
+      "title": "London feels earthquake aftershock",
+      "summary": "Residents in London reported mild shaking after the Tokyo quake.",
+      "published_at": "2026-12-10T15:00:00Z",
+      "lang_hint": "en",
+      "fetched_at": "2026-12-10T15:05:00Z",
+      "geo_hints": [
+        { "name": "London", "lat": 51.5074, "lon": -0.1278, "feature": "city" }
+      ]
+    }
+  ],
+  "normalizations": [
+    {
+      "raw_url": "https://example.com/news/tokyo-quake",
+      "normalized": {
+        "id": "bb39b6bc076409ca0cdfe972d9df7d54",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/tokyo-quake",
+        "title": "Tokyo earthquake strikes central Japan",
+        "summary": "A strong earthquake hit near Tokyo on Tuesday morning.",
+        "published_at": "2026-12-10T08:00:00Z",
+        "fetched_at": "2026-12-10T08:05:00Z",
+        "lang": "en",
+        "geo_hints": [
+          { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        ]
+      }
+    },
+    {
+      "raw_url": "https://example.com/news/japan-tsunami",
+      "normalized": {
+        "id": "e9d3e837f4394c5c61455a6d06584f5d",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/japan-tsunami",
+        "title": "Japan tsunami warning after Tokyo quake",
+        "summary": "Coastal areas issued tsunami advisories after the Tokyo earthquake.",
+        "published_at": "2026-12-10T09:30:00Z",
+        "fetched_at": "2026-12-10T09:35:00Z",
+        "lang": "en",
+        "geo_hints": [
+          { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        ]
+      }
+    },
+    {
+      "raw_url": "https://example.com/news/dongjing-dizhen",
+      "normalized": {
+        "id": "fc2a6594ccb285e6712acb90d6f7b2b8",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/dongjing-dizhen",
+        "title": "东京地震后发布海啸预警",
+        "summary": "东京附近发生地震，沿海地区发布海啸预警。",
+        "published_at": "2026-12-10T10:15:00Z",
+        "fetched_at": "2026-12-10T10:20:00Z",
+        "lang": "zh",
+        "geo_hints": [
+          { "name": "东京", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        ]
+      }
+    },
+    {
+      "raw_url": "https://example.com/news/ukraine-ceasefire",
+      "normalized": {
+        "id": "03b428a779ea51d9699ef1f1450c5fbb",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/ukraine-ceasefire",
+        "title": "Ukraine ceasefire talks resume",
+        "summary": "Negotiators returned to the table for a new ceasefire round.",
+        "published_at": "2026-12-10T12:00:00Z",
+        "fetched_at": "2026-12-10T12:05:00Z",
+        "lang": "en",
+        "geo_hints": [
+          { "name": "Ukraine", "lat": 49.0, "lon": 32.0, "feature": "country" }
+        ]
+      }
+    },
+    {
+      "raw_url": "https://example.com/news/wukelan-tinghuo",
+      "normalized": {
+        "id": "f7b1e4d134eb3d2c3ee65c5f041d6fc0",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/wukelan-tinghuo",
+        "title": "乌克兰停火谈判重启",
+        "summary": "乌克兰方面确认新一轮停火谈判已经开始。",
+        "published_at": "2026-12-10T13:00:00Z",
+        "fetched_at": "2026-12-10T13:05:00Z",
+        "lang": "zh",
+        "geo_hints": [
+          { "name": "乌克兰", "lat": 49.0, "lon": 32.0, "feature": "country" }
+        ]
+      }
+    },
+    {
+      "raw_url": "https://example.com/news/london-aftershock",
+      "normalized": {
+        "id": "fddf5958a7828d63f86ec8a125141393",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/london-aftershock",
+        "title": "London feels earthquake aftershock",
+        "summary": "Residents in London reported mild shaking after the Tokyo quake.",
+        "published_at": "2026-12-10T15:00:00Z",
+        "fetched_at": "2026-12-10T15:05:00Z",
+        "lang": "en",
+        "geo_hints": [
+          { "name": "London", "lat": 51.5074, "lon": -0.1278, "feature": "city" }
+        ]
+      }
+    }
+  ],
+  "anchored": [
+    {
+      "doc": {
+        "id": "bb39b6bc076409ca0cdfe972d9df7d54",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/tokyo-quake",
+        "title": "Tokyo earthquake strikes central Japan",
+        "summary": "A strong earthquake hit near Tokyo on Tuesday morning.",
+        "published_at": "2026-12-10T08:00:00Z",
+        "fetched_at": "2026-12-10T08:05:00Z",
+        "lang": "en",
+        "geo_hints": [
+          { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        ]
+      },
+      "places": [
+        { "place": { "kind": "city", "id": 1850147 }, "name_en": "Tokyo", "name_zh": "东京", "lat": 35.6895, "lon": 139.6917, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+      ]
+    },
+    {
+      "doc": {
+        "id": "e9d3e837f4394c5c61455a6d06584f5d",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/japan-tsunami",
+        "title": "Japan tsunami warning after Tokyo quake",
+        "summary": "Coastal areas issued tsunami advisories after the Tokyo earthquake.",
+        "published_at": "2026-12-10T09:30:00Z",
+        "fetched_at": "2026-12-10T09:35:00Z",
+        "lang": "en",
+        "geo_hints": [
+          { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        ]
+      },
+      "places": [
+        { "place": { "kind": "city", "id": 1850147 }, "name_en": "Tokyo", "name_zh": "东京", "lat": 35.6895, "lon": 139.6917, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+      ]
+    },
+    {
+      "doc": {
+        "id": "fc2a6594ccb285e6712acb90d6f7b2b8",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/dongjing-dizhen",
+        "title": "东京地震后发布海啸预警",
+        "summary": "东京附近发生地震，沿海地区发布海啸预警。",
+        "published_at": "2026-12-10T10:15:00Z",
+        "fetched_at": "2026-12-10T10:20:00Z",
+        "lang": "zh",
+        "geo_hints": [
+          { "name": "东京", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        ]
+      },
+      "places": [
+        { "place": { "kind": "city", "id": 1850147 }, "name_en": "Tokyo", "name_zh": "东京", "lat": 35.6895, "lon": 139.6917, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+      ]
+    },
+    {
+      "doc": {
+        "id": "03b428a779ea51d9699ef1f1450c5fbb",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/ukraine-ceasefire",
+        "title": "Ukraine ceasefire talks resume",
+        "summary": "Negotiators returned to the table for a new ceasefire round.",
+        "published_at": "2026-12-10T12:00:00Z",
+        "fetched_at": "2026-12-10T12:05:00Z",
+        "lang": "en",
+        "geo_hints": [
+          { "name": "Ukraine", "lat": 49.0, "lon": 32.0, "feature": "country" }
+        ]
+      },
+      "places": [
+        { "place": { "kind": "country", "id": "UA" }, "name_en": "Ukraine", "name_zh": "乌克兰", "lat": 49.0, "lon": 32.0, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+      ]
+    },
+    {
+      "doc": {
+        "id": "f7b1e4d134eb3d2c3ee65c5f041d6fc0",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/wukelan-tinghuo",
+        "title": "乌克兰停火谈判重启",
+        "summary": "乌克兰方面确认新一轮停火谈判已经开始。",
+        "published_at": "2026-12-10T13:00:00Z",
+        "fetched_at": "2026-12-10T13:05:00Z",
+        "lang": "zh",
+        "geo_hints": [
+          { "name": "乌克兰", "lat": 49.0, "lon": 32.0, "feature": "country" }
+        ]
+      },
+      "places": [
+        { "place": { "kind": "country", "id": "UA" }, "name_en": "Ukraine", "name_zh": "乌克兰", "lat": 49.0, "lon": 32.0, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+      ]
+    },
+    {
+      "doc": {
+        "id": "fddf5958a7828d63f86ec8a125141393",
+        "source": "offline",
+        "canonical_url": "https://example.com/news/london-aftershock",
+        "title": "London feels earthquake aftershock",
+        "summary": "Residents in London reported mild shaking after the Tokyo quake.",
+        "published_at": "2026-12-10T15:00:00Z",
+        "fetched_at": "2026-12-10T15:05:00Z",
+        "lang": "en",
+        "geo_hints": [
+          { "name": "London", "lat": 51.5074, "lon": -0.1278, "feature": "city" }
+        ]
+      },
+      "places": [
+        { "place": { "kind": "city", "id": 2643743 }, "name_en": "London", "name_zh": "伦敦", "lat": 51.5074, "lon": -0.1278, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+      ]
+    }
+  ],
+  "keywords": {
+    "keywords": [
+      {
+        "burst": 3.9,
+        "df": 3,
+        "lang": "en",
+        "places": [
+          {
+            "id": 1850147,
+            "kind": "city"
+          },
+          {
+            "id": 2643743,
+            "kind": "city"
+          }
+        ],
+        "term": "earthquake",
+        "tf": 4,
+        "tf_idf": 0.82
+      },
+      {
+        "burst": 3.4,
+        "df": 1,
+        "lang": "zh",
+        "places": [
+          {
+            "id": 1850147,
+            "kind": "city"
+          }
+        ],
+        "term": "地震",
+        "tf": 2,
+        "tf_idf": 0.78
+      },
+      {
+        "burst": 2.1,
+        "df": 1,
+        "lang": "en",
+        "places": [
+          {
+            "id": 1850147,
+            "kind": "city"
+          }
+        ],
+        "term": "tsunami",
+        "tf": 2,
+        "tf_idf": 0.61
+      },
+      {
+        "burst": 1.4,
+        "df": 1,
+        "lang": "en",
+        "places": [
+          {
+            "id": "UA",
+            "kind": "country"
+          }
+        ],
+        "term": "ceasefire",
+        "tf": 2,
+        "tf_idf": 0.52
+      },
+      {
+        "burst": 1.1,
+        "df": 1,
+        "lang": "zh",
+        "places": [
+          {
+            "id": "UA",
+            "kind": "country"
+          }
+        ],
+        "term": "停火",
+        "tf": 2,
+        "tf_idf": 0.47
+      }
+    ],
+    "place_tf": [
+      [
+        [
+          {
+            "id": 1850147,
+            "kind": "city"
+          },
+          4
+        ],
+        [
+          {
+            "id": 2643743,
+            "kind": "city"
+          },
+          4
+        ]
+      ],
+      [
+        [
+          {
+            "id": 1850147,
+            "kind": "city"
+          },
+          2
+        ]
+      ],
+      [
+        [
+          {
+            "id": 1850147,
+            "kind": "city"
+          },
+          2
+        ]
+      ],
+      [
+        [
+          {
+            "id": "UA",
+            "kind": "country"
+          },
+          2
+        ]
+      ],
+      [
+        [
+          {
+            "id": "UA",
+            "kind": "country"
+          },
+          2
+        ]
+      ]
+    ],
+    "window": {
+      "end_utc": "2026-12-11T00:00:00Z",
+      "granularity": "day",
+      "start_utc": "2026-12-10T00:00:00Z"
+    }
+  },
+  "heatfield": {
+    "algo_version": "heat-0.3.0+geo-0.2.0+kw-0.2.0",
+    "cells": [
+      {
+        "breakdown": {
+          "concentration": 0.5,
+          "concentration_raw": 0.5,
+          "coverage": 1.0,
+          "coverage_raw": 3,
+          "recency": 0.2795,
+          "sources": 1.0,
+          "sources_raw": 1,
+          "velocity": 0.5,
+          "velocity_z": 0.0
+        },
+        "doc_count": 3,
+        "heat": 1.0,
+        "independent_sources": 1,
+        "lat": 35.6895,
+        "lon": 139.6917,
+        "name_en": "Tokyo",
+        "name_zh": "东京",
+        "place": {
+          "id": 1850147,
+          "kind": "city"
+        },
+        "state": "unknown",
+        "top_keywords": [
+          0,
+          1,
+          2
+        ],
+        "trend": "flat"
+      },
+      {
+        "breakdown": {
+          "concentration": 0.5,
+          "concentration_raw": 0.5,
+          "coverage": 0.5,
+          "coverage_raw": 2,
+          "recency": 0.3695,
+          "sources": 1.0,
+          "sources_raw": 1,
+          "velocity": 0.5,
+          "velocity_z": 0.0
+        },
+        "doc_count": 2,
+        "heat": 0.3925,
+        "independent_sources": 1,
+        "lat": 49.0,
+        "lon": 32.0,
+        "name_en": "Ukraine",
+        "name_zh": "乌克兰",
+        "place": {
+          "id": "UA",
+          "kind": "country"
+        },
+        "state": "unknown",
+        "top_keywords": [
+          3,
+          4
+        ],
+        "trend": "flat"
+      },
+      {
+        "breakdown": {
+          "concentration": 1.0,
+          "concentration_raw": 1.0,
+          "coverage": 0.0,
+          "coverage_raw": 1,
+          "recency": 0.4585,
+          "sources": 1.0,
+          "sources_raw": 1,
+          "velocity": 0.5,
+          "velocity_z": 0.0
+        },
+        "doc_count": 1,
+        "heat": 0.0,
+        "independent_sources": 1,
+        "lat": 51.5074,
+        "lon": -0.1278,
+        "name_en": "London",
+        "name_zh": "伦敦",
+        "place": {
+          "id": 2643743,
+          "kind": "city"
+        },
+        "state": "unknown",
+        "top_keywords": [
+          0
+        ],
+        "trend": "flat"
+      }
+    ],
+    "generated_at": "2026-12-11T00:00:00Z",
+    "keywords": [
+      {
+        "burst": 3.9,
+        "df": 3,
+        "lang": "en",
+        "places": [
+          {
+            "id": 1850147,
+            "kind": "city"
+          },
+          {
+            "id": 2643743,
+            "kind": "city"
+          }
+        ],
+        "term": "earthquake",
+        "tf": 4,
+        "tf_idf": 0.82
+      },
+      {
+        "burst": 3.4,
+        "df": 1,
+        "lang": "zh",
+        "places": [
+          {
+            "id": 1850147,
+            "kind": "city"
+          }
+        ],
+        "term": "地震",
+        "tf": 2,
+        "tf_idf": 0.78
+      },
+      {
+        "burst": 2.1,
+        "df": 1,
+        "lang": "en",
+        "places": [
+          {
+            "id": 1850147,
+            "kind": "city"
+          }
+        ],
+        "term": "tsunami",
+        "tf": 2,
+        "tf_idf": 0.61
+      },
+      {
+        "burst": 1.4,
+        "df": 1,
+        "lang": "en",
+        "places": [
+          {
+            "id": "UA",
+            "kind": "country"
+          }
+        ],
+        "term": "ceasefire",
+        "tf": 2,
+        "tf_idf": 0.52
+      },
+      {
+        "burst": 1.1,
+        "df": 1,
+        "lang": "zh",
+        "places": [
+          {
+            "id": "UA",
+            "kind": "country"
+          }
+        ],
+        "term": "停火",
+        "tf": 2,
+        "tf_idf": 0.47
+      }
+    ],
+    "schema": 2,
+    "window": {
+      "end_utc": "2026-12-11T00:00:00Z",
+      "granularity": "day",
+      "start_utc": "2026-12-10T00:00:00Z"
+    }
+  }
+}

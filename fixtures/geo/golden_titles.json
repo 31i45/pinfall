@@ -1,0 +1,648 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "zh-tokyo-quake",
+      "title": "东京发生6.0级地震",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:1850147", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-japan-tokyo",
+      "title": "Japan earthquake hits Tokyo",
+      "lang": "en",
+      "expect": [
+        { "place": "city:1850147", "method": "exact_alias" },
+        { "place": "country:JP", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-paris-notre-dame",
+      "title": "巴黎圣母院重新开放",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:2988507", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-paris-fashion",
+      "title": "Paris fashion week opens",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2988507", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-paris-alone",
+      "title": "Paris",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2988507", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-paris-texas",
+      "title": "Paris, Texas bridge collapse",
+      "lang": "en",
+      "expect": [
+        { "place": "city:4717560", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-paris-france",
+      "title": "Paris, France",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2988507", "method": "exact_alias" },
+        { "place": "country:FR", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-london-ontario",
+      "title": "London, Ontario",
+      "lang": "en",
+      "expect": [
+        { "place": "city:6058560", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-london-alone",
+      "title": "London",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2643743", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-kansas-city",
+      "title": "Kansas City council vote",
+      "lang": "en",
+      "expect": [
+        { "place": "country:US", "method": "country_rollup", "rolled_up": true }
+      ]
+    },
+    {
+      "id": "en-springfield",
+      "title": "Springfield city council",
+      "lang": "en",
+      "expect": [
+        { "place": "country:US", "method": "country_rollup", "rolled_up": true }
+      ]
+    },
+    {
+      "id": "en-peking-opera",
+      "title": "Peking opera tours Europe",
+      "lang": "en",
+      "expect": []
+    },
+    {
+      "id": "en-bombay",
+      "title": "Bombay stock exchange",
+      "lang": "en",
+      "expect": [
+        { "place": "city:1275339", "method": "partial_match" }
+      ]
+    },
+    {
+      "id": "zh-san-francisco-alt",
+      "title": "三藩市湾区天气",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:5391959", "method": "partial_match" }
+      ]
+    },
+    {
+      "id": "zh-new-york",
+      "title": "纽约市长宣布新政策",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:5128581", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-london",
+      "title": "伦敦金属交易所铜价上涨",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:2643743", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-beijing",
+      "title": "Beijing announces visa policy",
+      "lang": "en",
+      "expect": [
+        { "place": "city:1816670", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-shanghai",
+      "title": "Shanghai Disneyland reopens",
+      "lang": "en",
+      "expect": [
+        { "place": "city:1796236", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-birmingham-al",
+      "title": "Birmingham, Alabama storm",
+      "lang": "en",
+      "expect": [
+        { "place": "city:4049979", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-birmingham",
+      "title": "Birmingham",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2655603", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-mobile-negative",
+      "title": "Mobile app market grows",
+      "lang": "en",
+      "expect": []
+    },
+    {
+      "id": "en-mobile-al",
+      "title": "Mobile, Alabama port expands",
+      "lang": "en",
+      "expect": [
+        { "place": "city:4076598", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-nice-negative",
+      "title": "Nice weather this weekend",
+      "lang": "en",
+      "expect": []
+    },
+    {
+      "id": "en-nice-france",
+      "title": "Nice, France carnival",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2990440", "method": "exact_alias" },
+        { "place": "country:FR", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-rust-negative",
+      "title": "Rust 1.90 released",
+      "lang": "en",
+      "expect": []
+    },
+    {
+      "id": "en-apple-negative",
+      "title": "Apple unveils new iPhone",
+      "lang": "en",
+      "expect": []
+    },
+    {
+      "id": "zh-china",
+      "title": "中国外交部回应",
+      "lang": "zh",
+      "expect": [
+        { "place": "country:CN", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-us-congress",
+      "title": "United States Congress votes",
+      "lang": "en",
+      "expect": [
+        { "place": "country:US", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-us-abbr",
+      "title": "US economy grows",
+      "lang": "en",
+      "expect": [
+        { "place": "country:US", "method": "partial_match" }
+      ]
+    },
+    {
+      "id": "en-uk-abbr",
+      "title": "UK prime minister visits",
+      "lang": "en",
+      "expect": [
+        { "place": "country:GB", "method": "partial_match" }
+      ]
+    },
+    {
+      "id": "en-sao-paulo",
+      "title": "São Paulo metro strike",
+      "lang": "en",
+      "expect": [
+        { "place": "city:3448439", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-tokyo-fullwidth",
+      "title": "ＴＯＫＹＯ ２０２６",
+      "lang": "en",
+      "expect": [
+        { "place": "city:1850147", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-mexico-city",
+      "title": "Mexico City earthquake",
+      "lang": "en",
+      "expect": [
+        { "place": "city:3530597", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-rio",
+      "title": "Rio de Janeiro floods",
+      "lang": "en",
+      "expect": [
+        { "place": "city:3451190", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-cairo",
+      "title": "Cairo summit opens",
+      "lang": "en",
+      "expect": [
+        { "place": "city:360630", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-nairobi",
+      "title": "Nairobi tech hub",
+      "lang": "en",
+      "expect": [
+        { "place": "city:184745", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-toronto",
+      "title": "Toronto mayoral election",
+      "lang": "en",
+      "expect": [
+        { "place": "city:6167865", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-dubai",
+      "title": "Dubai real estate boom",
+      "lang": "en",
+      "expect": [
+        { "place": "city:292223", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-seoul",
+      "title": "Seoul subway strike",
+      "lang": "en",
+      "expect": [
+        { "place": "city:1835848", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-singapore",
+      "title": "Singapore port congestion",
+      "lang": "en",
+      "expect": [
+        { "place": "city:1880252", "method": "exact_alias" },
+        { "place": "country:SG", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-moscow",
+      "title": "Moscow metro fire",
+      "lang": "en",
+      "expect": [
+        { "place": "city:524901", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-berlin",
+      "title": "Berlin film festival",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2950159", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-sydney",
+      "title": "Sydney heatwave",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2147714", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-buenos-aires",
+      "title": "Buenos Aires inflation",
+      "lang": "en",
+      "expect": [
+        { "place": "city:3435910", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-hong-kong",
+      "title": "Hong Kong health officials",
+      "lang": "en",
+      "expect": [
+        { "place": "country:HK", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-melbourne",
+      "title": "Melbourne Cup",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2158177", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-portland",
+      "title": "Portland city council",
+      "lang": "en",
+      "expect": [
+        { "place": "city:5746545", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-victoria-harbour",
+      "title": "Victoria harbour",
+      "lang": "en",
+      "expect": [
+        { "place": "city:1931681", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-san-jose",
+      "title": "San Jose",
+      "lang": "en",
+      "expect": [
+        { "place": "city:5392171", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-san-jose-cr",
+      "title": "San Jose, Costa Rica",
+      "lang": "en",
+      "expect": [
+        { "place": "country:CR", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-shanghai-port",
+      "title": "上海港口吞吐量创新高",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:1796236", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-shenzhen",
+      "title": "深圳科技企业发布新品",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:1795565", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-berlin",
+      "title": "柏林电影节开幕",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:2950159", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-moscow",
+      "title": "莫斯科郊外发生火灾",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:524901", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-sydney",
+      "title": "悉尼歌剧院重新开放",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:2147714", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-rio",
+      "title": "里约热内卢狂欢节",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:3451190", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-cairo",
+      "title": "开罗金字塔附近发生抗议",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:360630", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-nairobi",
+      "title": "内罗毕科技中心",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:184745", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-toronto",
+      "title": "多伦多市长选举",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:6167865", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-mexico-city",
+      "title": "墨西哥城地震",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:3530597", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-buenos-aires",
+      "title": "布宜诺斯艾利斯通胀",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:3435910", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-seoul",
+      "title": "首尔地铁罢工",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:1835848", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-singapore",
+      "title": "新加坡港口拥堵",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:1880252", "method": "exact_alias" },
+        { "place": "country:SG", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-dubai",
+      "title": "迪拜房地产市场",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:292223", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-beijing-official-translation",
+      "title": "Beijing 发布新一轮政策",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:1816670", "method": "official_translation" }
+      ]
+    },
+    {
+      "id": "zh-fullwidth-diacritics",
+      "title": "Ｐａｒｉｓ 与 São Paulo 的天气",
+      "lang": "zh",
+      "expect": [
+        { "place": "city:2988507", "method": "official_translation" },
+        { "place": "city:3448439", "method": "official_translation" }
+      ]
+    },
+    {
+      "id": "en-new-york-city",
+      "title": "New York City subway delays",
+      "lang": "en",
+      "expect": [
+        { "place": "city:5128581", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-york",
+      "title": "York Minster fire",
+      "lang": "en",
+      "expect": [
+        { "place": "city:2633352", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-washington",
+      "title": "Washington announces new policy",
+      "lang": "en",
+      "expect": [
+        { "place": "city:4140963", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "en-negative-mobile-lower",
+      "title": "The mobile app market is booming",
+      "lang": "en",
+      "expect": []
+    },
+    {
+      "id": "en-negative-nice-lower",
+      "title": "A nice weekend ahead",
+      "lang": "en",
+      "expect": []
+    },
+    {
+      "id": "en-summary-paris-texas",
+      "title": "Bridge collapse shuts highway",
+      "summary": "The incident occurred in Paris, Texas.",
+      "lang": "en",
+      "expect": [
+        { "place": "city:4717560", "method": "exact_alias" }
+      ]
+    },
+    {
+      "id": "zh-hint-paris",
+      "title": "市议会批准预算",
+      "lang": "zh",
+      "hints": [
+        { "name": "Paris", "lat": 48.8566, "lon": 2.3522 }
+      ],
+      "expect": [
+        { "place": "city:2988507", "method": "geo_hint" }
+      ]
+    },
+    {
+      "id": "en-hint-london-coords",
+      "title": "Local election results",
+      "lang": "en",
+      "hints": [
+        { "name": "", "lat": 51.5074, "lon": -0.1278 }
+      ],
+      "expect": [
+        { "place": "city:2643743", "method": "geo_hint" }
+      ]
+    },
+    {
+      "id": "en-hint-country-not-city",
+      "title": "Policy makers debate growth",
+      "lang": "en",
+      "hints": [
+        { "name": "Singapore", "lat": 1.2903, "lon": 103.852, "feature": "country" }
+      ],
+      "expect": [
+        { "place": "country:SG", "method": "geo_hint" }
+      ]
+    },
+    {
+      "id": "en-hint-state-florida-not-cuba",
+      "title": "State officials approve budget",
+      "lang": "en",
+      "hints": [
+        { "name": "Florida, United States", "lat": 28.0, "lon": -82.0, "feature": "state" }
+      ],
+      "expect": [
+        { "place": "country:US", "method": "geo_hint" }
+      ]
+    },
+    {
+      "id": "en-hint-city-distance-limit",
+      "title": "Local council meets",
+      "lang": "en",
+      "hints": [
+        { "name": "Paris", "lat": 0.0, "lon": 0.0, "feature": "city" }
+      ],
+      "expect": []
+    },
+    {
+      "id": "en-ai-not-anguilla",
+      "title": "AI boost stalls UK economy",
+      "lang": "en",
+      "expect": [
+        { "place": "country:GB", "method": "partial_match" }
+      ]
+    },
+    {
+      "id": "en-tv-not-tuvalu",
+      "title": "live TV audiences grow",
+      "lang": "en",
+      "expect": []
+    },
+    {
+      "id": "en-media-tld-no-place",
+      "title": "Council approves new budget",
+      "url": "https://www.bbc.co.uk/news/world",
+      "lang": "en",
+      "expect": []
+    }
+  ]
+}

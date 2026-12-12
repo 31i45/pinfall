@@ -1,0 +1,163 @@
+{
+  "algo_version": "heat-0.3.0+geo-0.2.0+kw-0.2.0",
+  "cells": [
+    {
+      "breakdown": {
+        "concentration": 0.5333,
+        "concentration_raw": 0.5333,
+        "coverage": 1.0,
+        "coverage_raw": 11,
+        "recency": 0.2001,
+        "sources": 0.0,
+        "sources_raw": 2,
+        "velocity": 0.5833,
+        "velocity_z": 0.5
+      },
+      "doc_count": 11,
+      "heat": 1.0,
+      "independent_sources": 2,
+      "lat": 48.8566,
+      "lon": 2.3522,
+      "name_en": "Paris",
+      "name_zh": "巴黎",
+      "place": {
+        "id": 2988507,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0,
+        1,
+        2
+      ],
+      "trend": "up"
+    },
+    {
+      "breakdown": {
+        "concentration": 0.6667,
+        "concentration_raw": 0.6667,
+        "coverage": 0.5,
+        "coverage_raw": 10,
+        "recency": 0.1903,
+        "sources": 0.5,
+        "sources_raw": 3,
+        "velocity": 0.5,
+        "velocity_z": 0.0
+      },
+      "doc_count": 10,
+      "heat": 0.5486,
+      "independent_sources": 3,
+      "lat": 52.52,
+      "lon": 13.405,
+      "name_en": "Berlin",
+      "name_zh": "柏林",
+      "place": {
+        "id": 2950159,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0,
+        1
+      ],
+      "trend": "flat"
+    },
+    {
+      "breakdown": {
+        "concentration": 0.7273,
+        "concentration_raw": 0.7273,
+        "coverage": 0.0,
+        "coverage_raw": 9,
+        "recency": 0.1812,
+        "sources": 1.0,
+        "sources_raw": 4,
+        "velocity": 0.4167,
+        "velocity_z": -0.5
+      },
+      "doc_count": 9,
+      "heat": 0.0,
+      "independent_sources": 4,
+      "lat": 40.4168,
+      "lon": -3.7038,
+      "name_en": "Madrid",
+      "name_zh": "马德里",
+      "place": {
+        "id": 3117735,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0,
+        2
+      ],
+      "trend": "down"
+    }
+  ],
+  "generated_at": "2026-12-11T00:00:00Z",
+  "keywords": [
+    {
+      "burst": 1.2,
+      "df": 18,
+      "lang": "en",
+      "places": [
+        {
+          "id": 2950159,
+          "kind": "city"
+        },
+        {
+          "id": 2988507,
+          "kind": "city"
+        },
+        {
+          "id": 3117735,
+          "kind": "city"
+        }
+      ],
+      "term": "election",
+      "tf": 24,
+      "tf_idf": 0.62
+    },
+    {
+      "burst": 0.9,
+      "df": 9,
+      "lang": "zh",
+      "places": [
+        {
+          "id": 2950159,
+          "kind": "city"
+        },
+        {
+          "id": 2988507,
+          "kind": "city"
+        }
+      ],
+      "term": "政策",
+      "tf": 12,
+      "tf_idf": 0.55
+    },
+    {
+      "burst": 0.6,
+      "df": 7,
+      "lang": "en",
+      "places": [
+        {
+          "id": 2988507,
+          "kind": "city"
+        },
+        {
+          "id": 3117735,
+          "kind": "city"
+        }
+      ],
+      "term": "economy",
+      "tf": 9,
+      "tf_idf": 0.41
+    }
+  ],
+  "schema": 2,
+  "window": {
+    "end_utc": "2026-12-11T00:00:00Z",
+    "granularity": "day",
+    "start_utc": "2026-12-10T00:00:00Z"
+  }
+}

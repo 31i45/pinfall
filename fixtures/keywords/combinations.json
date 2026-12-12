@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "title": "美联储 Fed 加息 50 个基点",
+      "lang": "mixed",
+      "expect": ["美联储", "加息", "fed"],
+      "reject": ["50", "个", "的"]
+    },
+    {
+      "title": "「地震」预警：东京（日本）",
+      "lang": "zh",
+      "expect": ["地震", "预警", "东京", "日本"],
+      "reject": ["「", "」", "：", "（", "）", "的"]
+    },
+    {
+      "title": "5.2 级地震 M5.2 earthquake",
+      "lang": "mixed",
+      "expect": ["地震", "earthquak"],
+      "reject": ["5", "2", "m5"]
+    },
+    {
+      "title": "地震速报 https://example.com/news/2026 东京",
+      "lang": "zh",
+      "expect": ["地震", "东京"],
+      "reject": ["https", "example", "com", "news", "2026"]
+    },
+    {
+      "title": "台风路径 www.weather.com.cn 持续更新",
+      "lang": "zh",
+      "expect": ["台风", "路径", "持续", "更新"],
+      "reject": ["www", "weather", "com", "cn"]
+    },
+    {
+      "title": "2026 12-11 —— 50%",
+      "lang": "unknown",
+      "expect": [],
+      "reject": ["2026", "12", "11", "50"]
+    },
+    {
+      "title": "记者报道：东京地震的最新消息",
+      "lang": "zh",
+      "expect": ["东京", "地震"],
+      "reject": ["记者", "报道", "最新", "消息", "的"]
+    },
+    {
+      "title": "Report: the earthquake said officials",
+      "lang": "en",
+      "expect": ["earthquak"],
+      "reject": ["report", "the", "said"]
+    },
+    {
+      "title": "“海燕”台风登陆菲律宾",
+      "lang": "zh",
+      "expect": ["海燕", "台风", "登陆", "菲律宾"],
+      "reject": ["“", "”"]
+    }
+  ],
+  "symmetric_pairs": [
+    {
+      "a": "东京地震",
+      "b": "地震东京",
+      "expect": ["东京", "地震"]
+    },
+    {
+      "a": "地震 Tokyo",
+      "b": "Tokyo 地震",
+      "expect": ["地震", "tokyo"]
+    }
+  ]
+}

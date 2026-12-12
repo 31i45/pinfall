@@ -1,0 +1,96 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: ci
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Download verified portable package
+        uses: actions/download-artifact@v4
+        with:
+          name: pinfall-windows-x86_64
+          path: dist/release-download
+
+      - name: Prepare release assets and SHA256SUMS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $download = 'dist/release-download'
+          $zip = Join-Path $download 'pinfall-windows-x86_64.zip'
+          $assets = 'dist/release-assets'
+          New-Item -ItemType Directory -Force -Path $assets | Out-Null
+          Copy-Item -LiteralPath $zip -Destination $assets
+          Copy-Item -LiteralPath "$zip.sha256" -Destination $assets
+          Expand-Archive -LiteralPath $zip -DestinationPath 'dist/release-unpacked'
+          Copy-Item -LiteralPath 'dist/release-unpacked/pinfall-app.exe' -Destination $assets
+          Copy-Item -LiteralPath 'dist/release-unpacked/pinfall-cli.exe' -Destination $assets
+          $rows = foreach ($name in @('pinfall-windows-x86_64.zip', 'pinfall-app.exe', 'pinfall-cli.exe')) {
+            $hash = (Get-FileHash -LiteralPath (Join-Path $assets $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          $rows | Out-File -LiteralPath (Join-Path $assets 'SHA256SUMS.txt') -Encoding ascii
+          Get-Content -LiteralPath (Join-Path $assets 'SHA256SUMS.txt')
+
+      - name: Create GitHub Release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $notes = @'
+          Pinfall is a quiet ambient map of world news heat.
+
+          This is an unsigned preview. Windows SmartScreen may warn about an unknown publisher.
+          Default startup collects live RSS news; use `pinfall-app.exe --demo` for a fully offline demo.
+
+          Verify downloads against SHA256SUMS.txt:
+            Get-FileHash -Algorithm SHA256 <downloaded-file>
+
+          The ZIP contains both executables, licenses, privacy notes and the quick-start guide.
+          Keep pinfall-app.exe and pinfall-cli.exe in the same directory for the default live mode.
+          '@
+          $notesFile = 'dist/release-notes.txt'
+          $notes | Out-File -LiteralPath $notesFile -Encoding utf8
+          $assets = Get-ChildItem -LiteralPath 'dist/release-assets' -File | ForEach-Object { $_.FullName }
+          gh release create $tag --prerelease --title "Pinfall $tag (unsigned preview)" --notes-file $notesFile $assets
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+
+      - name: Re-download and verify published hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $verify = 'dist/release-verify'
+          gh release download $tag --dir $verify
+          if ($LASTEXITCODE -ne 0) { throw 'gh release download failed' }
+          foreach ($line in Get-Content -LiteralPath (Join-Path $verify 'SHA256SUMS.txt')) {
+            if ($line -notmatch '^([0-9a-f]{64})\s+(.+)$') { throw "Invalid SHA256SUMS line: $line" }
+            $expected = $matches[1]
+            $name = $matches[2].Trim()
+            $actual = (Get-FileHash -LiteralPath (Join-Path $verify $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) { throw "Published hash mismatch for ${name}: $actual != $expected" }
+            Write-Output "verified $name $actual"
+          }
+          . scripts/pe-imports.ps1
+          if ((Get-PeSubsystem -Path (Join-Path $verify 'pinfall-app.exe')) -ne 2) { throw 'pinfall-app.exe must be GUI subsystem' }
+          if ((Get-PeSubsystem -Path (Join-Path $verify 'pinfall-cli.exe')) -ne 3) { throw 'pinfall-cli.exe must be console subsystem' }

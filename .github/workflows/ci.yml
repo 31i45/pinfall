@@ -1,0 +1,83 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Verify committed map asset
+        run: cargo run --locked -p pinfall-mapgen -- --verify
+
+      - name: Build twice and verify deterministic portable package
+        shell: pwsh
+        run: |
+          pwsh scripts/package-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'First package build failed' }
+          $first = 'dist/pinfall-windows-x86_64.first.zip'
+          Copy-Item -LiteralPath 'dist/pinfall-windows-x86_64.zip' -Destination $first
+          pwsh scripts/package-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Second package build failed' }
+          $firstHash = (Get-FileHash -LiteralPath $first -Algorithm SHA256).Hash.ToLowerInvariant()
+          $secondHash = (Get-FileHash -LiteralPath 'dist/pinfall-windows-x86_64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($firstHash -ne $secondHash) { throw "Package SHA256 differs: $firstHash != $secondHash" }
+          & fc.exe /b $first 'dist/pinfall-windows-x86_64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Repeated packages are not byte-identical' }
+
+      - name: Independently verify package SHA256
+        shell: pwsh
+        run: |
+          $zip = Resolve-Path 'dist/pinfall-windows-x86_64.zip'
+          $hashFile = Resolve-Path 'dist/pinfall-windows-x86_64.zip.sha256'
+          $expected = (Get-Content -LiteralPath $hashFile -Raw).Split(' ')[0]
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) {
+            throw "SHA256 mismatch: expected $expected, actual $actual"
+          }
+          Write-Output "Verified SHA256=$actual"
+
+      - name: Verify unpacked package, licenses, PE imports, exports and clear
+        shell: pwsh
+        run: |
+          pwsh scripts/verify-package.ps1 `
+            -Zip dist/pinfall-windows-x86_64.zip `
+            -Work dist/package-verification
+          if ($LASTEXITCODE -ne 0) { throw 'Independent package verification failed' }
+
+      - name: Upload portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pinfall-windows-x86_64
+          path: |
+            dist/pinfall-windows-x86_64.zip
+            dist/pinfall-windows-x86_64.zip.sha256
+          if-no-files-found: error

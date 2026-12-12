@@ -1,0 +1,39 @@
+Pinfall
+Copyright 2026 Pinfall contributors
+
+Pinfall is dual-licensed under MIT OR Apache-2.0. See LICENSE-MIT and
+LICENSE-APACHE. Either license may be selected, at your option.
+
+THIRD-PARTY SOFTWARE
+
+Release archives include THIRD_PARTY_INDEX.csv, generated from the locked
+Cargo dependency graph, and a third-party directory containing the license
+and notice files shipped by each external package. Those packages retain
+their original copyrights and license terms.
+
+DATA AND CONTENT NOTICES
+
+GeoNames
+  GeoNames geographical database (https://www.geonames.org/), licensed under
+  Creative Commons Attribution 4.0 International (CC BY 4.0):
+  https://creativecommons.org/licenses/by/4.0/
+  Pinfall filters, normalizes and combines GeoNames cities, country and
+  administrative-area records and alternate names into its gazetteer asset.
+  These modifications do not imply endorsement by GeoNames.
+
+Natural Earth
+  Natural Earth vector map data (https://www.naturalearthdata.com/),
+  version 5.1.2, is in the public domain. Pinfall uses Natural Earth country
+  geometry and supplementary capital locations in its preprocessed map and
+  gazetteer assets.
+
+GDELT
+  News and geographic signals obtained from GDELT are attributed to
+  The GDELT Project (https://www.gdeltproject.org/).
+
+RSS / Atom metadata
+  Headlines, summaries, links and timestamps remain attributable to their
+  respective publishers. Pinfall retrieves publicly exposed feed metadata for
+  local personal use, does not bypass access controls or paywalls, and does
+  not redistribute article full text. Publisher rights are not relicensed
+  under Pinfall's MIT or Apache-2.0 terms.

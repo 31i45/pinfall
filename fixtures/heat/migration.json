@@ -1,0 +1,420 @@
+{
+  "algo_version": "heat-0.3.0+geo-0.2.0+kw-0.2.0",
+  "cells": [
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 1.0,
+        "coverage_raw": 10,
+        "recency": 0.1903,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.6111,
+        "velocity_z": 0.6667
+      },
+      "doc_count": 10,
+      "heat": 1.0,
+      "independent_sources": 1,
+      "lat": 20.0,
+      "lon": 30.0,
+      "name_en": "Place10",
+      "name_zh": "地点10",
+      "place": {
+        "id": 1000010,
+        "kind": "city"
+      },
+      "state": "migrated",
+      "top_keywords": [
+        0
+      ],
+      "trend": "up"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.5,
+        "coverage_raw": 9,
+        "recency": 0.1812,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.6111,
+        "velocity_z": 0.6667
+      },
+      "doc_count": 9,
+      "heat": 0.5777,
+      "independent_sources": 1,
+      "lat": 21.0,
+      "lon": 31.0,
+      "name_en": "Place11",
+      "name_zh": "地点11",
+      "place": {
+        "id": 1000011,
+        "kind": "city"
+      },
+      "state": "migrated",
+      "top_keywords": [
+        0
+      ],
+      "trend": "up"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 10.0,
+      "lon": 20.0,
+      "name_en": "Place00",
+      "name_zh": "地点00",
+      "place": {
+        "id": 1000000,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 11.0,
+      "lon": 21.0,
+      "name_en": "Place01",
+      "name_zh": "地点01",
+      "place": {
+        "id": 1000001,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 12.0,
+      "lon": 22.0,
+      "name_en": "Place02",
+      "name_zh": "地点02",
+      "place": {
+        "id": 1000002,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 13.0,
+      "lon": 23.0,
+      "name_en": "Place03",
+      "name_zh": "地点03",
+      "place": {
+        "id": 1000003,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 14.0,
+      "lon": 24.0,
+      "name_en": "Place04",
+      "name_zh": "地点04",
+      "place": {
+        "id": 1000004,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 15.0,
+      "lon": 25.0,
+      "name_en": "Place05",
+      "name_zh": "地点05",
+      "place": {
+        "id": 1000005,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 16.0,
+      "lon": 26.0,
+      "name_en": "Place06",
+      "name_zh": "地点06",
+      "place": {
+        "id": 1000006,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 17.0,
+      "lon": 27.0,
+      "name_en": "Place07",
+      "name_zh": "地点07",
+      "place": {
+        "id": 1000007,
+        "kind": "city"
+      },
+      "state": "sustained",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 18.0,
+      "lon": 28.0,
+      "name_en": "Place08",
+      "name_zh": "地点08",
+      "place": {
+        "id": 1000008,
+        "kind": "city"
+      },
+      "state": "migrated",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    },
+    {
+      "breakdown": {
+        "concentration": 1.0,
+        "concentration_raw": 1.0,
+        "coverage": 0.0,
+        "coverage_raw": 8,
+        "recency": 0.1726,
+        "sources": 1.0,
+        "sources_raw": 1,
+        "velocity": 0.3889,
+        "velocity_z": -0.6667
+      },
+      "doc_count": 8,
+      "heat": 0.0,
+      "independent_sources": 1,
+      "lat": 19.0,
+      "lon": 29.0,
+      "name_en": "Place09",
+      "name_zh": "地点09",
+      "place": {
+        "id": 1000009,
+        "kind": "city"
+      },
+      "state": "migrated",
+      "top_keywords": [
+        0
+      ],
+      "trend": "down"
+    }
+  ],
+  "generated_at": "2026-12-11T00:00:00Z",
+  "keywords": [
+    {
+      "burst": 1.0,
+      "df": 99,
+      "lang": "en",
+      "places": [
+        {
+          "id": 1000000,
+          "kind": "city"
+        },
+        {
+          "id": 1000001,
+          "kind": "city"
+        },
+        {
+          "id": 1000002,
+          "kind": "city"
+        },
+        {
+          "id": 1000003,
+          "kind": "city"
+        },
+        {
+          "id": 1000004,
+          "kind": "city"
+        },
+        {
+          "id": 1000005,
+          "kind": "city"
+        },
+        {
+          "id": 1000006,
+          "kind": "city"
+        },
+        {
+          "id": 1000007,
+          "kind": "city"
+        },
+        {
+          "id": 1000008,
+          "kind": "city"
+        },
+        {
+          "id": 1000009,
+          "kind": "city"
+        },
+        {
+          "id": 1000010,
+          "kind": "city"
+        },
+        {
+          "id": 1000011,
+          "kind": "city"
+        }
+      ],
+      "term": "development",
+      "tf": 99,
+      "tf_idf": 0.5
+    }
+  ],
+  "schema": 2,
+  "window": {
+    "end_utc": "2026-12-11T00:00:00Z",
+    "granularity": "day",
+    "start_utc": "2026-12-10T00:00:00Z"
+  }
+}

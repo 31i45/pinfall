@@ -1,0 +1,90 @@
+{
+  "accesskit": {
+    "file": "licenses/accesskit-MIT.txt",
+    "source": "https://raw.githubusercontent.com/AccessKit/accesskit/main/LICENSE-MIT"
+  },
+  "ecolor": {
+    "file": "licenses/egui-MIT.txt",
+    "source": "https://raw.githubusercontent.com/emilk/egui/0.38.0/LICENSE-MIT"
+  },
+  "eframe": {
+    "file": "licenses/egui-MIT.txt",
+    "source": "https://raw.githubusercontent.com/emilk/egui/0.38.0/LICENSE-MIT"
+  },
+  "egui": {
+    "file": "licenses/egui-MIT.txt",
+    "source": "https://raw.githubusercontent.com/emilk/egui/0.38.0/LICENSE-MIT"
+  },
+  "egui-wgpu": {
+    "file": "licenses/egui-MIT.txt",
+    "source": "https://raw.githubusercontent.com/emilk/egui/0.38.0/LICENSE-MIT"
+  },
+  "egui-winit": {
+    "file": "licenses/egui-MIT.txt",
+    "source": "https://raw.githubusercontent.com/emilk/egui/0.38.0/LICENSE-MIT"
+  },
+  "emath": {
+    "file": "licenses/egui-MIT.txt",
+    "source": "https://raw.githubusercontent.com/emilk/egui/0.38.0/LICENSE-MIT"
+  },
+  "epaint": {
+    "file": "licenses/egui-MIT.txt",
+    "source": "https://raw.githubusercontent.com/emilk/egui/0.38.0/LICENSE-MIT"
+  },
+  "epaint_default_fonts": {
+    "file": "licenses/egui-MIT.txt",
+    "source": "https://raw.githubusercontent.com/emilk/egui/0.38.0/LICENSE-MIT"
+  },
+  "gl_generator": {
+    "file": "LICENSE-APACHE",
+    "source": "https://raw.githubusercontent.com/brendanzab/gl-rs/master/LICENSE"
+  },
+  "include-flate-compress": {
+    "file": "LICENSE-APACHE",
+    "source": "https://raw.githubusercontent.com/SOF3/include-flate/master/LICENSE"
+  },
+  "jieba-rs": {
+    "file": "licenses/jieba-rs-MIT.txt",
+    "source": "https://raw.githubusercontent.com/messense/jieba-rs/master/LICENSE"
+  },
+  "khronos_api": {
+    "file": "LICENSE-APACHE",
+    "source": "https://raw.githubusercontent.com/brendanzab/gl-rs/master/LICENSE"
+  },
+  "profiling": {
+    "file": "licenses/profiling-MIT.txt",
+    "source": "https://raw.githubusercontent.com/aclysma/profiling/master/LICENSE-MIT"
+  },
+  "regex-syntax": {
+    "upstream_files": [
+      {
+        "path": "src/unicode_tables/LICENSE-UNICODE",
+        "source": "https://raw.githubusercontent.com/rust-lang/regex/4226f214c56e584304520adb9080bcc4c792390e/regex-syntax/src/unicode_tables/LICENSE-UNICODE"
+      }
+    ]
+  },
+  "rust-stemmers": {
+    "upstream_files": [
+      {
+        "path": "algorithms/LICENSE",
+        "source": "https://raw.githubusercontent.com/CurrySoftware/rust-stemmers/af9d47d5a52eaaded088145bc7432403dbf706a5/algorithms/LICENSE"
+      }
+    ]
+  },
+  "spirv": {
+    "file": "LICENSE-APACHE",
+    "source": "https://raw.githubusercontent.com/gfx-rs/rspirv/master/LICENSE"
+  },
+  "tracing-core": {
+    "upstream_files": [
+      {
+        "path": "src/spin/LICENSE",
+        "source": "https://raw.githubusercontent.com/tokio-rs/tracing/10a9e838a35e6ded79d66af246be2ee05417136d/tracing-core/src/spin/LICENSE"
+      }
+    ]
+  },
+  "whatlang": {
+    "file": "licenses/whatlang-MIT.txt",
+    "source": "https://raw.githubusercontent.com/greyblake/whatlang-rs/master/LICENSE"
+  }
+}

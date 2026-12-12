@@ -1,0 +1,127 @@
+//! 原始条目 → 规范化文档：本 crate 的唯一「质量闸门」。
+
+use pinfall_types::{DocId, Lang, NormalizedDocument, RawItem, normalize_title};
+
+use crate::error::{IngestError, Result};
+use crate::html::html_to_text;
+use crate::url_norm::canonicalize;
+
+/// 文本规范化：HTML → 纯文本 → NFC + 空白折叠。
+///
+/// 与契约层的 `normalize_title` 分工明确：本函数只负责把来源里的 HTML / 实体
+/// 变成纯文本，NFC 与空白折叠仍由契约层实现，避免两套规则漂移。
+pub fn normalize_text(raw: &str) -> String {
+    normalize_title(&html_to_text(raw))
+}
+
+/// 语言判定：优先看文本自身字符构成，判不出来才退回来源侧提示。
+pub fn detect_lang(title: &str, summary: Option<&str>, hint: Option<Lang>) -> Lang {
+    let detected = Lang::from_dominant_script(title);
+    if detected != Lang::Unknown {
+        return detected;
+    }
+    if let Some(summary) = summary {
+        let detected = Lang::from_dominant_script(summary);
+        if detected != Lang::Unknown {
+            return detected;
+        }
+    }
+    hint.unwrap_or(Lang::Unknown)
+}
+
+/// 规范化单条原始条目。
+///
+/// 失败情形（URL 非法、标题为空）一律返回错误，由调用方记录；绝不产出占位文档。
+pub fn normalize_item(item: RawItem, base: Option<&url::Url>) -> Result<NormalizedDocument> {
+    let canonical_url = canonicalize(&item.url, base)?;
+
+    let title = normalize_text(&item.title);
+    if title.is_empty() {
+        return Err(IngestError::MissingField {
+            field: "title",
+            context: canonical_url,
+        });
+    }
+
+    let summary = item
+        .summary
+        .as_deref()
+        .map(normalize_text)
+        .filter(|text| !text.is_empty());
+
+    let lang = detect_lang(&title, summary.as_deref(), item.lang_hint);
+    let id = DocId::from_url(&canonical_url);
+
+    Ok(NormalizedDocument {
+        id,
+        source: item.source,
+        canonical_url,
+        title,
+        summary,
+        published_at: item.published_at,
+        fetched_at: item.fetched_at,
+        lang,
+        geo_hints: item.geo_hints,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use pinfall_types::SourceId;
+
+    fn raw_item(title: &str, url: &str) -> RawItem {
+        RawItem {
+            source: SourceId::new("test.feed").expect("合法"),
+            url: url.to_owned(),
+            title: title.to_owned(),
+            summary: None,
+            published_at: None,
+            lang_hint: None,
+            fetched_at: Utc::now(),
+            geo_hints: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn normalizes_url_title_and_language() {
+        let mut item = raw_item(
+            "  美联储  &amp; 欧洲央行\n宣布降息 ",
+            "https://X.example/a?utm_source=rss#top",
+        );
+        item.summary = Some("<p>新华社快讯</p>".to_owned());
+        let doc = normalize_item(item, None).expect("合法条目");
+        assert_eq!(doc.canonical_url, "https://x.example/a");
+        assert_eq!(doc.title, "美联储 & 欧洲央行 宣布降息");
+        assert_eq!(doc.summary.as_deref(), Some("新华社快讯"));
+        assert_eq!(doc.lang, Lang::Zh);
+        assert_eq!(doc.id, DocId::from_url("https://x.example/a"));
+    }
+
+    #[test]
+    fn rejects_empty_title() {
+        let item = raw_item("<p> </p>", "https://example.com/a");
+        let err = normalize_item(item, None).expect_err("空标题必须报错");
+        assert!(
+            matches!(err, IngestError::MissingField { field: "title", .. }),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn keeps_published_missing_instead_of_substituting_fetch_time() {
+        let item = raw_item("Tokyo quake", "https://example.com/a");
+        let doc = normalize_item(item, None).expect("合法条目");
+        assert!(doc.published_at.is_none());
+        assert_eq!(doc.lang, Lang::En);
+    }
+
+    #[test]
+    fn falls_back_to_source_language_hint() {
+        let mut item = raw_item("2026 123", "https://example.com/a");
+        item.lang_hint = Some(Lang::Zh);
+        let doc = normalize_item(item, None).expect("合法条目");
+        assert_eq!(doc.lang, Lang::Zh);
+    }
+}

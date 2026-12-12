@@ -1,0 +1,5 @@
+# 仓库内文本一律 LF：夹具与 canonical JSON 依赖字节稳定，禁止 CRLF 转换。
+* text=auto eol=lf
+
+*.bin binary
+*.png binary

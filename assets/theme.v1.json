@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "palette": {
+    "canvas": "#0B0C0E",
+    "panel": "#111316",
+    "panel_border": "#1E2126",
+    "text_primary": "#E8E6E3",
+    "text_secondary": "#8A8F98",
+    "text_muted": "#5B6069",
+    "dot_idle": "#1F6F5C",
+    "dot_low": "#6E5A3A",
+    "heat_mid": "#E4552B",
+    "heat_high": "#FF8A4C",
+    "glow": "#FF6A2B",
+    "accent": "#2BD9A6",
+    "migration_trail": "#3A3F46"
+  },
+  "map": {
+    "dot_size_px": 3.0,
+    "dot_gap_px": 1.0,
+    "min_dot_size_px": 1.0,
+    "max_dot_size_px": 6.0,
+    "glow_radius_px": 12.0,
+    "glow_intensity": 0.35,
+    "panel_radius_px": 16,
+    "panel_padding_px": 16
+  },
+  "typography": {
+    "legend_size_px": 11.0,
+    "caption_size_px": 12.0,
+    "title_size_px": 13.0
+  },
+  "motion": {
+    "erupt_ms": 260,
+    "heat_ms": 420,
+    "fade_ms": 900,
+    "migrate_ms": 700,
+    "easing": "ease_out_cubic",
+    "idle_pulse_ms": 0
+  }
+}

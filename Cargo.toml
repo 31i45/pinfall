@@ -1,0 +1,87 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/pinfall-types",
+    "crates/pinfall-ingest",
+    "crates/pinfall-geo",
+    "crates/pinfall-keywords",
+    "crates/pinfall-heat",
+    "crates/pinfall-mapgen",
+    "crates/pinfall-render",
+    "crates/pinfall-platform",
+    "crates/pinfall-app",
+    "crates/pinfall-store",
+    "crates/pinfall-pipeline",
+    "crates/pinfall-export",
+    "crates/pinfall-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+# 契约冻结：依赖在此一次性声明，并行会话只允许 `dep.workspace = true` 引用，禁止各自指定版本。
+[workspace.dependencies]
+pinfall-types = { path = "crates/pinfall-types" }
+pinfall-ingest = { path = "crates/pinfall-ingest" }
+pinfall-geo = { path = "crates/pinfall-geo" }
+pinfall-keywords = { path = "crates/pinfall-keywords" }
+pinfall-heat = { path = "crates/pinfall-heat" }
+pinfall-mapgen = { path = "crates/pinfall-mapgen" }
+pinfall-render = { path = "crates/pinfall-render" }
+pinfall-platform = { path = "crates/pinfall-platform" }
+pinfall-app = { path = "crates/pinfall-app" }
+pinfall-store = { path = "crates/pinfall-store" }
+pinfall-pipeline = { path = "crates/pinfall-pipeline" }
+pinfall-export = { path = "crates/pinfall-export" }
+pinfall-cli = { path = "crates/pinfall-cli" }
+
+aho-corasick = "1.1.5"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+chrono = { version = "0.4.46", features = ["serde"] }
+clap = { version = "4.6.10", features = ["derive"] }
+csv = "1.4.0"
+eframe = { version = "0.38.0", default-features = false, features = ["wgpu", "default_fonts"] }
+egui = "0.38.0"
+egui-wgpu = "0.38.0"
+feed-rs = "3.1.0"
+geojson = "1.0.0"
+glam = { version = "0.34.3", features = ["bytemuck"] }
+jieba-rs = "0.12.0"
+png = "0.18.1"
+pollster = "1.0.3"
+postcard = { version = "1.2.0", features = ["use-std"] }
+raw-window-handle = "0.6.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+rust-stemmers = "1.2.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-appender = "0.2.5"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tray-icon = "0.28.0"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
+ureq = { version = "3.6.0", features = ["gzip"] }
+url = { version = "2.5.9", features = ["serde"] }
+wgpu = "30.0.2"
+whatlang = "0.18.0"
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+zip = "9.9.0"

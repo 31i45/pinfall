@@ -1,0 +1,121 @@
+{
+  "app": {
+    "title": "Pinfall"
+  },
+  "time": {
+    "day": "日",
+    "week": "周",
+    "month": "月",
+    "prev": "上一个窗口",
+    "next": "下一个窗口",
+    "play": "开始回放",
+    "pause": "暂停回放",
+    "range": "{start} → {end} UTC"
+  },
+  "legend": {
+    "none": "无数据",
+    "low": "少量",
+    "stable": "稳定",
+    "hot": "热点",
+    "basemap_note": "底图 Natural Earth 1:50m 国家轮廓，不代表精确国界；热点定位来自城市/国家锚点坐标，不来自底图量化。",
+    "basemap_note_short": "Natural Earth 1:50m 轮廓 · 非精确国界；热点取锚点坐标"
+  },
+  "stats": {
+    "empty_window": "该窗口暂无信号",
+    "demo_notice": "演示数据仅覆盖 2026-12-10（UTC）",
+    "data_as_of": "数据截至 {time} · {origin}",
+    "sample_grid": "示例地图 · 10° 分辨率",
+    "coverage_complete": "覆盖完整 · GDELT 批次 {observed}/{expected}",
+    "coverage_partial": "部分覆盖 · GDELT 批次 {observed}/{expected}",
+    "coverage_unknown": "覆盖未知 · 无 GDELT 批次记录"
+  },
+  "hover": {
+    "keywords": "关键词",
+    "heat": "热度 {percent}",
+    "trend": "趋势"
+  },
+  "trend": {
+    "up": "↑ 上升",
+    "flat": "→ 平稳",
+    "down": "↓ 下降"
+  },
+  "state": {
+    "unknown": "基线不足",
+    "erupting": "新爆发",
+    "sustained": "持续",
+    "heating": "升温",
+    "cooling": "降温",
+    "fading": "消退",
+    "migrated": "迁移"
+  },
+  "inspector": {
+    "title": "地点详情",
+    "close": "关闭",
+    "keywords": "关键词",
+    "heat_curve": "热度曲线",
+    "sources": "独立来源 {sources} · 报道 {docs}",
+    "no_keywords": "暂无关键词",
+    "more": "还有 {n} 个",
+    "history_loading": "正在加载历史…",
+    "history_unavailable": "历史窗口不可用",
+    "history_insufficient": "历史数据不足",
+    "heat_value": "当前热度 {percent}"
+  },
+  "tray": {
+    "tooltip": "Pinfall · 世界热度观测",
+    "show": "显示主窗",
+    "hide": "隐藏主窗",
+    "always_on_top": "窗口置顶",
+    "click_through": "点击穿透",
+    "exit": "退出"
+  },
+  "capability": {
+    "platform_not_implemented": "当前平台未实现"
+  },
+  "language": {
+    "zh": "中文",
+    "en": "EN"
+  },
+  "menu": {
+    "more": "更多",
+    "language": "语言",
+    "compare": "对比上一窗口",
+    "compare_off": "关闭对比"
+  },
+  "float": {
+    "title": "Pinfall 浮窗",
+    "toggle": "浮窗",
+    "close": "关闭浮窗",
+    "hint": "拖动移动 · 双击吸附主窗"
+  },
+  "diff": {
+    "summary": "对比 {before} → {after} · 新增 {added} · 消失 {removed} · 升温 {heated} · 降温 {cooled}",
+    "computing": "计算中…",
+    "unavailable": "当前数据源没有历史库，无法对比",
+    "too_few_windows": "库内可用窗口少于两个",
+    "no_previous": "当前已是最早窗口，没有上一窗口可对比",
+    "error": "对比失败：{detail}"
+  },
+  "export": {
+    "title": "导出",
+    "open": "导出当前快照",
+    "saved": "已导出：{path}",
+    "unavailable": "导出需要本地库",
+    "error": "导出失败：{detail}"
+  },
+  "status": {
+    "tray_unavailable": "系统托盘不可用：{detail}",
+    "cjk_font_missing": "未找到中文字体，已切换英文界面",
+    "window_error": "窗口数据加载失败：{detail}",
+    "settings_save_failed": "设置保存失败：{detail}",
+    "settings_load_failed": "设置读取失败，已恢复默认值：{detail}",
+    "live_loading": "正在采集实时新闻…",
+    "live_loading_hint": "首次启动需要联网；完成后会自动打开地图，不显示演示数据。",
+    "live_failed_title": "实时新闻暂时不可用",
+    "live_failed": "采集失败：{detail}",
+    "live_stale": "实时更新失败，显示上次成功数据：{detail}",
+    "live_retry": "重试",
+    "live_exit": "退出",
+    "effect_downgraded": "{effect} 已禁用：{reason}"
+  }
+}

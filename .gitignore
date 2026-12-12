@@ -1,0 +1,17 @@
+/target/
+/.trae/
+/.uploads/
+/.screenshots/
+/data/
+/dist/
+*.pdb
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+.env
+.github_token
+.gh_token
+*.pem
+*.pfx
