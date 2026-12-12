@@ -252,7 +252,7 @@ pwsh scripts/verify-soak.ps1 `
   -Work dist/release-candidate-20261212/soak-480 `
   -ExpectedAppSha256 4c8be8c628daa80493d33d6c06bfa3d3323487942499115476edcec3f25c36d9 `
   -ExpectedZipSha256 7639570b7a37f66c00daa65654ac9604c310c076438071f1247a4ac19c29e132 `
-  -ExpectedDatabasePath C:\Users\31i45\AppData\Local\Temp\pinfall-multiday\run3-heat03\real.sqlite `
+  -ExpectedDatabasePath %TEMP%\pinfall-multiday\run3-heat03\real.sqlite `
   -ExpectedDatabaseSha256 c5687bd6a3b654348b4ca31e0839168c1363213ed4e3850789f664bd4176ee07
 ```
 
