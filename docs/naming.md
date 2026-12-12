@@ -91,3 +91,8 @@ DNS 解析结果（`Resolve-DnsName`，2026-12-11）：
 **[INSUFFICIENT DATA] 商标边界**：上述公开搜索没有查询 USPTO、EUIPO、CNIPA 与马德里体系的
 完整法律状态，也未由专业人士判断近似标记、商品/服务类别或在先权利；不能写成“商标无冲突”。
 正式商业发布仍须完成第 9、42 类专业检索，名称注册与域名注册也需要所有者实际操作。
+
+**首发仓库事实（2026-12-13）**：实际创建并推送的是 <https://github.com/31i45/pinfall>，
+这是 owner 下的仓库名，不受全局其他 `pinfall` 仓库占用影响。`pinfall-desk` 仍是本文推荐的
+技术标识；本次 CI/Release 进行中未擅自改名。若未来迁移到 `31i45/pinfall-desk`，应使用
+GitHub rename 并同步 README、Release 链接与本地 remote。

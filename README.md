@@ -278,10 +278,11 @@ Windows GUI（2），`pinfall-cli.exe` 必须为控制台（3），防止 GUI �
 本机当前候选连续两次打包均为 19,345,193 字节，ZIP SHA256 均为
 `6291de49cab2bb7cb869023931b769eeacf3950b2d053056d6671f540326d438`，并通过逐字节比较。
 
-首次公开发布计划使用 tag `v0.1.0`，并标记为 pre-release（未签名）。`.github/workflows/release.yml`
-复用 CI 的测试、Clippy、地图资产校验、双打包与独立包复验，然后发布便携 ZIP、两个 EXE 和
-`SHA256SUMS.txt`；上传后会重新下载逐项复核哈希与 PE 子系统。远端仓库尚未创建，Release URL
-以首次成功发布为准；远端资产哈希以该 Release 的 `SHA256SUMS.txt` 为准，不宣称与本机逐字节相同。
+公开仓库为 <https://github.com/31i45/pinfall>。首次公开发布使用 tag `v0.1.0`，并标记为
+pre-release（未签名）；Release 地址为 <https://github.com/31i45/pinfall/releases/tag/v0.1.0>。
+`.github/workflows/release.yml` 复用 CI 的测试、Clippy、地图资产校验、双打包与独立包复验，
+然后发布便携 ZIP、两个 EXE 和 `SHA256SUMS.txt`；上传后会重新下载逐项复核哈希与 PE 子系统。
+发布状态以该 Release 页为准；远端资产哈希以 `SHA256SUMS.txt` 为准，不宣称与本机逐字节相同。
 第二次打包会复用编译缓存，因此这里证明的是同一构建输出的重复打包一致性，不冒充两次独立
 干净编译字节一致。解包后的许可、PE 导入、隔离离线 CLI、GUI/故障/WAL 与短时性能证据见
 [docs/walkthrough.md](docs/walkthrough.md) §4.3、§6.2 和
