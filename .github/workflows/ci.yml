@@ -53,7 +53,9 @@ jobs:
           $firstHash = (Get-FileHash -LiteralPath $first -Algorithm SHA256).Hash.ToLowerInvariant()
           $secondHash = (Get-FileHash -LiteralPath 'dist/pinfall-windows-x86_64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($firstHash -ne $secondHash) { throw "Package SHA256 differs: $firstHash != $secondHash" }
-          & fc.exe /b $first 'dist/pinfall-windows-x86_64.zip'
+          $firstPath = (Resolve-Path -LiteralPath $first).Path
+          $secondPath = (Resolve-Path -LiteralPath 'dist/pinfall-windows-x86_64.zip').Path
+          & fc.exe /b $firstPath $secondPath
           if ($LASTEXITCODE -ne 0) { throw 'Repeated packages are not byte-identical' }
 
       - name: Independently verify package SHA256
