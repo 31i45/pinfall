@@ -43,8 +43,10 @@ jobs:
           Copy-Item -LiteralPath $zip -Destination $assets
           Copy-Item -LiteralPath "$zip.sha256" -Destination $assets
           Expand-Archive -LiteralPath $zip -DestinationPath 'dist/release-unpacked'
-          Copy-Item -LiteralPath 'dist/release-unpacked/pinfall-app.exe' -Destination $assets
-          Copy-Item -LiteralPath 'dist/release-unpacked/pinfall-cli.exe' -Destination $assets
+          $packageDir = Get-ChildItem -LiteralPath 'dist/release-unpacked' -Directory | Select-Object -First 1
+          if (-not $packageDir) { throw '解压后的包目录不存在' }
+          Copy-Item -LiteralPath (Join-Path $packageDir.FullName 'pinfall-app.exe') -Destination $assets
+          Copy-Item -LiteralPath (Join-Path $packageDir.FullName 'pinfall-cli.exe') -Destination $assets
           $rows = foreach ($name in @('pinfall-windows-x86_64.zip', 'pinfall-app.exe', 'pinfall-cli.exe')) {
             $hash = (Get-FileHash -LiteralPath (Join-Path $assets $name) -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $name"
