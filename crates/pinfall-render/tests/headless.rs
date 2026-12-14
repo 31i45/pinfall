@@ -210,6 +210,11 @@ fn frame_time_budget_for_360x180_and_200_hotspots() {
     let width = 1_920;
     let height = 1_080;
     let mut renderer = HeadlessRenderer::new(width, height, 1.0).expect("headless 设备");
+    let adapter = renderer.adapter_info();
+    println!(
+        "1080p adapter: name={:?} vendor={:#06x} device={:#06x} type={:?} backend={:?}",
+        adapter.name, adapter.vendor, adapter.device, adapter.device_type, adapter.backend
+    );
     let map = all_land_map(360, 180, 1_000);
     let mut camera = Camera::new(renderer.viewport());
     camera.set_zoom(1.0).expect("合法缩放");
@@ -265,6 +270,12 @@ fn frame_time_budget_for_360x180_and_200_hotspots() {
     }
     let average_ms = start.elapsed().as_secs_f64() * 1_000.0 / f64::from(frames);
     println!("1080p frame time: {average_ms:.3} ms (360x180, 200 hotspots)");
+    if adapter.device_type == wgpu::DeviceType::Cpu {
+        println!(
+            "1080p hardware frame-time budget: NOT RUN (CPU software adapter; measured {average_ms:.3} ms)"
+        );
+        return;
+    }
     assert!(average_ms < 4.0, "帧时间 {average_ms:.3} ms 超过 4 ms 上限");
 }
 

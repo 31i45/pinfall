@@ -93,7 +93,7 @@ impl Frame {
 /// headless 渲染器：自建设备与目标纹理，渲染后可按需回读。
 pub struct HeadlessRenderer {
     _instance: wgpu::Instance,
-    _adapter: wgpu::Adapter,
+    adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: MapRenderer,
@@ -155,7 +155,7 @@ impl HeadlessRenderer {
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(Self {
             _instance: instance,
-            _adapter: adapter,
+            adapter,
             device,
             queue,
             renderer,
@@ -165,6 +165,11 @@ impl HeadlessRenderer {
             height,
             dpr,
         })
+    }
+
+    /// 当前 headless 设备使用的适配器信息。
+    pub fn adapter_info(&self) -> wgpu::AdapterInfo {
+        self.adapter.get_info()
     }
 
     /// 相机应使用的视口（物理像素）。

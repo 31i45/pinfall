@@ -30,7 +30,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run workspace tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked -- --skip frame_time_budget_for_360x180_and_200_hotspots
+
+      - name: Measure headless frame time
+        run: cargo test -p pinfall-render --test headless frame_time_budget_for_360x180_and_200_hotspots --locked -- --exact --nocapture
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
