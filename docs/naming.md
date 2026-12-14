@@ -94,5 +94,6 @@ DNS 解析结果（`Resolve-DnsName`，2026-12-11）：
 
 **首发仓库事实（2026-12-13）**：实际创建并推送的是 <https://github.com/31i45/pinfall>，
 这是 owner 下的仓库名，不受全局其他 `pinfall` 仓库占用影响。`pinfall-desk` 仍是本文推荐的
-技术标识；本次 CI/Release 进行中未擅自改名。若未来迁移到 `31i45/pinfall-desk`，应使用
-GitHub rename 并同步 README、Release 链接与本地 remote。
+技术标识；CI/Release 进行中时未擅自改名。首个已发布的预览 tag 为 `v0.1.2`（2026-12-15，
+pre-release、未签名），Release 地址 <https://github.com/31i45/pinfall/releases/tag/v0.1.2>。
+若未来迁移到 `31i45/pinfall-desk`，应使用 GitHub rename 并同步 README、Release 链接与本地 remote。

@@ -340,8 +340,8 @@ trend、来源数与 velocity_z 全部不变”的比较断言在本次校准上
 - release 地名库故障注入：资产缺失时构建脚本退出 101 并给出生成指引；显式
   `PINFALL_GAZETTEER_BOOTSTRAP=1` 的 `geo-prep` 引导路径与正常非空资产构建分别通过。
 - 全仓 `cargo test --workspace --locked`、Clippy `-D warnings`、fmt、`git diff --check`
-  与 `pinfall-mapgen --verify` 全部通过。GitHub Actions 工作流已经加入，但尚未在远端触发，
-  不记为“远端 CI 已通过”。
+  与 `pinfall-mapgen --verify` 全部通过。GitHub Actions 工作流已经加入；本段写于 2026-12-12，
+  当时尚未在远端触发，不记为“远端 CI 已通过”——远端实跑结果见本节 2026-12-15 补记。
 - **数据源真实缺陷（本轮修复）**：GDELT 对含 `example.invalid` 的 User-Agent 直接返回 404，
   同一地址不带 UA 是 200。示例配置用的正是这个占位域名，线上采集会把“被拦”误读成“批次未发布”。
   现在 `user_agent` 含占位域名会在配置校验阶段硬失败并说明原因，示例与测试夹具改用真实联系方式占位；
@@ -381,7 +381,7 @@ trend、来源数与 velocity_z 全部不变”的比较断言在本次校准上
 - 当前短时性能复测见 `docs/performance.md` 第 0 节。以上是本机最终包证据，不冒充远端 CI、
   Authenticode、干净 VM 或其他平台验收。
 
-### 4.2 CI 发布门禁独立复核与修复（2026-12-12，本机已执行，远端待执行）
+### 4.2 CI 发布门禁独立复核与修复（2026-12-12，本机已执行；远端已于 2026-12-15 实跑，见本节补记）
 
 独立发布工程审查发现四项 P1：打包只扫描 `VCRUNTIME140.dll` 字符串、CI 的导出/clear 断言弱且未隔离
 APPDATA/TEMP、CI 只做单包自校验、解包后缺少独立许可索引复验。本轮已修复：
@@ -407,7 +407,37 @@ pwsh scripts/verify-package.ps1 `
   -Work dist/package-verification-pre-soak-20261212
 ```
 
-远端 GitHub Actions 仍未实跑；本机通过不代替远端 CI 证据。
+远端 GitHub Actions 实跑与首发 Release 结果见下节补记。
+
+#### 4.2.1 远端 CI 实跑与首发 Release（2026-12-15 补记）
+
+远端 CI 与 Release 已实跑，证据如下（均来自 GitHub API / 本机独立下载复核，非口头宣称）：
+
+- 分支 CI 全绿：run <https://github.com/31i45/pinfall/actions/runs/49339935566>（提交 `783c77e`），
+  fmt、工作区测试、headless 帧时间测量、Clippy、mapgen `--verify`、双打包逐字节比较、独立摘要复验、
+  `verify-package.ps1` 与构件上传全部成功。
+- 首发 Release：tag `v0.1.2`，pre-release、未签名、非 draft，
+  <https://github.com/31i45/pinfall/releases/tag/v0.1.2>，发布 run
+  <https://github.com/31i45/pinfall/actions/runs/49349924420>（`ci/windows` 与 `publish` 均绿）。
+- 资产：`pinfall-windows-x86_64.zip`、`pinfall-app.exe`、`pinfall-cli.exe`、
+  `pinfall-windows-x86_64.zip.sha256`、`SHA256SUMS.txt`。
+- 本机独立复核：从 Release 页重新下载全部资产后重算 SHA256，三项与 `SHA256SUMS.txt` 完全一致；
+  `pinfall-app.exe` PE 子系统 = 2（GUI），`pinfall-cli.exe` = 3（控制台）。远端哈希以
+  `SHA256SUMS.txt` 为准，与本机历史打包哈希不同（构建环境/提交不同），已在 README §8 标注。
+
+本轮远端失败到全绿的修复（均有 run 日志为证）：
+
+1. headless 帧时间在软件适配器（runner 无硬件 GPU）上 1157 ms，原 4 ms 硬断言误杀；改为打印
+   适配器信息，`DeviceType::Cpu` 时硬件预算记 NOT RUN，硬件 GPU 仍保持 `< 4 ms` 断言。本机
+   RTX 4060 / Vulkan 实测 1.239 ms。
+2. 关键词单文档 debug 门禁：runner 实测 2.23–2.28 ms，本机 1.19–1.41 ms / release 144 µs，属环境差异；
+   显式修订为 4 ms（仍拒绝约 2 倍退化），用例串行并打印实测值，证据见 [performance.md](performance.md) §4.3。
+3. `fc.exe` 不接受正斜杠路径，runner 报 `cannot open DIST/...FIRST.ZIP`；CI 改用 `Resolve-Path` 绝对路径。
+4. Release 解压后顶层多一层 `pinfall-windows-x86_64/` 目录，publish 硬编码扁平路径找不到 EXE；
+   改为动态定位解压后的包目录（本机用现有 ZIP 已验证）。
+
+`v0.1.0` / `v0.1.1` 均未生成 Release（前者 CI 失败、后者 publish 路径失败），`v0.1.1` 空 tag 已删除；
+`v0.1.0` tag 保留指向最初公开源码快照，但无对应 Release。
 
 ### 4.3 当前候选刷新与浸泡中断重跑（2026-12-12）
 
@@ -799,7 +829,7 @@ PNG 导出与语言设置；重复 clear 返回成功且 `removed=0`。随包隐
 | 导出/对比面板按钮的可读性 | 2026-12-12 曾用前台 GUI 代理打开两个面板并截图（截图见 [export-panel-20261212.png](images/export-panel-20261212.png) 与 [diff-panel-20261212.png](images/diff-panel-20261212.png)）；**这两个面板与 `panel_buttons_have_readable_contrast` 断言均已在本轮产品面收敛中删除** | 如需对照，只能作历史证据阅读，不再是现状 |
 | 关键词噪声排序 | 已用停用词把 8 个泛词从真实批次前 25 里清掉（见 §5.2），但 `listings/people/local/city` 仍在 | 换更强的区分度权重并重做金样 |
 | Authenticode 签名 | 最终包两个 exe 均为 `NotSigned`；无代码签名证书 | 采购证书后接入 CI 签名；见 [backlog.md](backlog.md) 第 4 项 |
-| GitHub Actions 远端实跑 | 未授权提交/推送，工作流只在本机验证过 | 授权后推送触发；见 [backlog.md](backlog.md) 第 5 项 |
+| GitHub Actions 远端实跑 | 已完成（2026-12-15）：CI 全绿 + 首发 Release `v0.1.2`，见 §4.2.1 与 [backlog.md](backlog.md) 第 5 项 | 仍未完成：生产签名、干净 VM、真实断电、480 分钟浸泡 |
 | 命名与商标发布核查 | 2026-12-12 已复查 crates.io/GitHub/npm/PyPI/DNS（`docs/naming.md` §7）；账号/域名未注册占位，专业商标检索未完成 | 实际注册名称与域名；商业发布前完成第 9、42 类专业检索 |
 | 干净 Windows VM | 当前只在本机解包并隔离 cwd/APPDATA/TEMP，未重建干净 VM | 在无人值守干净 VM 重跑安装前冒烟与离线 CLI；见 [backlog.md](backlog.md) 第 3 项 |
 | 多 GPU、集显/独显与电源策略 | 只有本机单环境；未测功耗，也未证明不同驱动一致 | 在目标 GPU/电源组合走查并采样 |

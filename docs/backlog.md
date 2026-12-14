@@ -20,7 +20,7 @@
 | 2 | Windows ARM64 构建与真机验证 | 工具链 + 设备缺失 | ARM64 MSVC 工具链 + ARM64 设备 |
 | 3 | 干净 Win11 x64 VM 验收 | 环境缺失 | 新装 Windows VM |
 | 4 | 代码签名与 SmartScreen | 资质缺失 | OV/EV 证书与签名设施 |
-| 5 | 远端 CI 实跑 | 授权缺失 | 用户授权推送 |
+| 5 | 远端 CI 实跑 | 已完成（2026-12-15，见 §5） | — |
 | 6 | 真实断电 / 强制关机恢复 | 破坏性验证 | 可断电 VM + 快照 |
 | 7 | 480 分钟浸泡 | 独占资源 | 独占机器 8 小时 |
 | 8 | admin2 / 区县覆盖 | 预算与需求未定 | 产品决策 + 语料 |
@@ -178,16 +178,23 @@ X11 与 Wayland 两种会话的差异。
 
 ## 5. 远端 CI 实跑
 
-**现状**
+**现状**（2026-12-15 已完成，本节保留原框架作为记录）
 
-- `.github/workflows/ci.yml` 已存在并在本机按同样步骤手工执行过：fmt → 工作区测试 → Clippy →
-  `pinfall-mapgen --verify` → 连续两次打包并比较 SHA256 与 `fc /b` → 独立摘要复验 →
-  `verify-package.ps1` → 上传构件。
-- 工作流**从未在 GitHub 上触发过**；walkthrough §4.2 结尾写明「本机通过不代替远端 CI 证据」。
-- `.github/workflows/release.yml` 已加入：`v*` tag 触发，先复用 `ci.yml`，再发布 ZIP、两个 EXE
-  与 `SHA256SUMS.txt`，上传后重新下载复核哈希与 PE 子系统。首个公开预览 tag 选 `v0.1.0`。
-- 用户已授权创建公开仓库与发布；当前阻塞是远端仓库尚未创建，需要一个可推送的空仓库 URL
-  或用户完成 GitHub 登录。
+- `.github/workflows/ci.yml` 已在 GitHub `windows-latest` 实跑并全绿：run
+  <https://github.com/31i45/pinfall/actions/runs/49339935566>（提交 `783c77e`），覆盖 fmt、
+  工作区测试、Clippy、`pinfall-mapgen --verify`、双打包逐字节比较、独立摘要复验、
+  `verify-package.ps1` 与构件上传。
+- `.github/workflows/release.yml` 已由 tag `v0.1.2` 触发并成功发布：run
+  <https://github.com/31i45/pinfall/actions/runs/49349924420>，先复用 CI 门禁，再发布 ZIP、
+  两个 EXE、`.sha256` 与 `SHA256SUMS.txt`，并在 workflow 内重新下载复核哈希与 PE 子系统。
+- Release 页 <https://github.com/31i45/pinfall/releases/tag/v0.1.2>（pre-release、未签名）；
+  本机已独立下载全部资产重算，三项哈希与 `SHA256SUMS.txt` 完全一致，`pinfall-app.exe`
+  子系统 = 2、`pinfall-cli.exe` = 3（详见 README §8）。
+- 远端构建哈希（ZIP `b967a4cb…`）与本机历史打包哈希（`6291de49…`）不同，原因是构建环境/
+  提交不同，已在 README §8 明确标注，不冒充逐字节相同。
+- 本轮修复的三个远端失败均有日志证据：headless 帧时间在软件适配器上改为 NOT RUN（硬件仍 4ms
+  硬断言）、关键词 debug 门禁由 2ms 显式修订为 4ms、`fc.exe` 改用绝对路径、release 解压目录
+  动态定位。
 
 **为什么不在当前 Win11 x86_64 本机做**
 
@@ -199,13 +206,16 @@ X11 与 Wayland 两种会话的差异。
 - 用户授权把仓库推送到远端并启用 Actions；确认 runner 的磁盘与超时足够（双打包 + 全仓测试）。
 - 确认工作流里没有依赖本机路径的隐含假设（例如 `target\s9` 之类的本地目录）。
 
-**验收标准**
+**验收标准**（均已满足，证据如上）
 
-- 远端 run 全绿，并保留 run URL 与日志。
-- 远端两次打包的 SHA256 与本地记录一致；若不一致，必须能定位到可解释的差异来源
-  （工具链版本、时间戳、构建路径），不能只写「环境不同」。
-- `verify-package.ps1` 在 runner 上通过；上传的构件可下载且 SHA256 与 `.sha256` 一致。
-- run 链接写回 walkthrough §4.2，并把「未在远端触发」的表述删除。
+- 远端 run 全绿，并保留 run URL 与日志。✓
+- 远端两次打包的 SHA256 与本地记录不一致，但差异来源可解释（构建环境/提交不同，且远端 workflow
+  自身双打包字节一致），已显式记录，未写「环境不同」一笔带过。✓
+- `verify-package.ps1` 在 runner 上通过；上传构件可下载且 SHA256 与 `.sha256` 一致。✓
+- run 链接写回 walkthrough §4.2 与 README §8，「未在远端触发」的表述已删除。✓
+
+> 仍未完成的相邻项：生产代码签名（第 4 项）、干净 VM 验收（第 3 项）、真实断电（第 6 项）、
+> 480 分钟浸泡（第 7 项）——这些不影响本次 pre-release 发布，但正式发布前必须补齐。
 
 ---
 

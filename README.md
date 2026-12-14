@@ -267,26 +267,39 @@ Windows GUI（2），`pinfall-cli.exe` 必须为控制台（3），防止 GUI �
 打包应得到相同字节，并生成、复验 `dist/pinfall-windows-x86_64.zip.sha256`。CI 定义见
 [.github/workflows/ci.yml](.github/workflows/ci.yml)，包含干净检出后的测试、静态检查、
 地图资产验证、双打包逐字节比较、独立摘要复验，以及解包后的许可索引、PE 导入、隔离离线构建、
-四种导出和完整 clear/幂等复验；通过这些检查后才上传构件。工作流存在不等于远端 CI 已实跑
-（待办见 [docs/backlog.md](docs/backlog.md) 第 5 项）。
+四种导出和完整 clear/幂等复验；通过这些检查后才上传构件。远端 CI 已在 `windows-latest`
+实跑并全绿（run <https://github.com/31i45/pinfall/actions/runs/49339935566>，对应提交
+`783c77e`）。
 
 `pinfall-app.exe` 使用 Windows GUI 子系统，双击或从资源管理器启动不会出现 PowerShell/
 控制台黑窗；`pinfall-cli.exe` 保留控制台子系统，供命令行构建与导出使用。默认实时模式
 要求两个 exe 放在同一目录：GUI 会调用同目录 `pinfall-cli.exe`，找不到时明确提示并给出
 `--demo` 作为离线替代，不会偷偷退回演示。打包与解包复验都会硬失败拒绝错误的 PE 子系统。
 
-本机当前候选连续两次打包均为 19,345,193 字节，ZIP SHA256 均为
-`6291de49cab2bb7cb869023931b769eeacf3950b2d053056d6671f540326d438`，并通过逐字节比较。
+本机曾对同一候选连续两次打包，均为 19,345,193 字节，ZIP SHA256 均为
+`6291de49cab2bb7cb869023931b769eeacf3950b2d053056d6671f540326d438`，逐字节一致；这只证明
+本机同一构建输出的重复打包可复现，不代表与远端发布物逐字节相同。
 
-公开仓库为 <https://github.com/31i45/pinfall>。首次公开发布使用 tag `v0.1.0`，并标记为
-pre-release（未签名）；Release 地址为 <https://github.com/31i45/pinfall/releases/tag/v0.1.0>。
+公开仓库为 <https://github.com/31i45/pinfall>。首个已落地的公开发布为 tag `v0.1.2`，标记为
+pre-release（未签名）：Release 地址 <https://github.com/31i45/pinfall/releases/tag/v0.1.2>，
+发布 run <https://github.com/31i45/pinfall/actions/runs/49349924420>。
 `.github/workflows/release.yml` 复用 CI 的测试、Clippy、地图资产校验、双打包与独立包复验，
-然后发布便携 ZIP、两个 EXE 和 `SHA256SUMS.txt`；上传后会重新下载逐项复核哈希与 PE 子系统。
-发布状态以该 Release 页为准；远端资产哈希以 `SHA256SUMS.txt` 为准，不宣称与本机逐字节相同。
-第二次打包会复用编译缓存，因此这里证明的是同一构建输出的重复打包一致性，不冒充两次独立
-干净编译字节一致。解包后的许可、PE 导入、隔离离线 CLI、GUI/故障/WAL 与短时性能证据见
-[docs/walkthrough.md](docs/walkthrough.md) §4.3、§6.2 和
-[docs/performance.md](docs/performance.md) 第 0 节；这些本机证据不冒充干净 VM 或远端 CI 验收。
+然后发布便携 ZIP、两个 EXE、`.sha256` 与 `SHA256SUMS.txt`；上传后 workflow 会重新下载逐项
+复核哈希与 PE 子系统。远端资产哈希以 Release 的 `SHA256SUMS.txt` 为准：
+
+| 资产 | SHA256 |
+|---|---|
+| `pinfall-windows-x86_64.zip` | `b967a4cb332862ec942f1cbfac9082e83af17840740068f0efdde134d7f3d9cb` |
+| `pinfall-app.exe` | `b81fbb69064dfb51794b2a2e6644209ecd62554257fd3cd134494d1c19c51100` |
+| `pinfall-cli.exe` | `1b5b0ba4684d70ebc04873dc1696fe07140f760dffedb388a5ae4582f7fe2673` |
+
+本机已从 Release 页独立下载全部资产并重算：三项哈希与 `SHA256SUMS.txt` 完全一致，
+`pinfall-app.exe` PE 子系统 = 2（GUI）、`pinfall-cli.exe` = 3（控制台）。远端构建环境与本机不同，
+因此远端哈希不同于上一段的本机历史打包哈希，属预期，不冒充逐字节相同。第二次打包会复用编译缓存，
+因此这里证明的是同一构建输出的重复打包一致性，不冒充两次独立干净编译字节一致。解包后的许可、
+PE 导入、隔离离线 CLI、GUI/故障/WAL 与短时性能证据见 [docs/walkthrough.md](docs/walkthrough.md)
+§4.3、§6.2 和 [docs/performance.md](docs/performance.md) 第 0 节；这些本机证据不冒充干净 VM
+或远端 CI 验收。
 
 **当前包尚未进行 Authenticode 代码签名。** SHA256 只能发现下载或复制后的内容变化，
 不能证明发布者身份；Windows SmartScreen 可能提示未知发布者。公开正式发布仍需使用受控
