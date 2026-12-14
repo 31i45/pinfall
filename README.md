@@ -108,9 +108,11 @@ crates/
 └─ pinfall-cli/       S8 命令行：collect/build/export/replay/diff/bench/clear
 ```
 
-依赖方向严格单向：`pinfall-types` ← 全部；`ingest/geo/keywords → heat → pipeline → store/cli`；
-`mapgen → 资产 → render ← app`；`platform ← app`；`store ← app`（桌面端以只读方式读取本地
-快照，不经 pipeline）。`app`/`render` 只认 `HeatField` 与 `HeatFieldSource`，不依赖具体后端。
+依赖方向严格单向：`pinfall-types` ← 全部；`ingest/geo/keywords → heat → pipeline → store → export`
+（`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产 → render ← app`；`platform ← app`；
+`store/export ← app`（桌面端以只读方式读取本地快照，不经 pipeline）。`app` 是唯一组合根，允许依赖
+`store`/`export` 并构造具体后端；`render` 只接受 `HeatField` 与渲染输入，不依赖 `app`、`store`、
+`pipeline` 或任何具体后端类型。
 
 ## 4. 确定性与隐私
 

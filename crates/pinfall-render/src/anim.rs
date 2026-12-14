@@ -369,7 +369,7 @@ mod tests {
     fn field(cells: Vec<HeatCell>) -> HeatField {
         let mut field = HeatField {
             schema: HeatField::SCHEMA,
-            algo_version: "test".to_owned(),
+            algo_version: "heat-0.3.0+geo-0.2.0+kw-0.2.0".to_owned(),
             window: window(),
             generated_at: Utc::now(),
             cells,

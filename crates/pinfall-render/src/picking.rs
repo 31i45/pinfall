@@ -198,7 +198,7 @@ mod tests {
             .expect("固定时刻");
         HeatField {
             schema: HeatField::SCHEMA,
-            algo_version: "test".to_owned(),
+            algo_version: "heat-0.3.0+geo-0.2.0+kw-0.2.0".to_owned(),
             window: Window::ending_at(end, Granularity::Day).expect("合法窗口"),
             generated_at: Utc::now(),
             cells: vec![HeatCell {

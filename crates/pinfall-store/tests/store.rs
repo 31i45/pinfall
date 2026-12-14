@@ -325,6 +325,40 @@ fn load_rejects_algo_version_mismatch() {
 }
 
 #[test]
+fn snapshot_rejects_stale_algo_version_and_config_hash() {
+    let dir = temp_dir("snapshot-version");
+    let db = dir.join("pinfall.sqlite");
+    let field = fixture_field();
+    {
+        let store = Store::open(&db).expect("打开存储");
+        store
+            .save_snapshot(&field, &SnapshotMeta::new(config_hash(), Vec::new()))
+            .expect("保存");
+    }
+
+    let mut settings = StoreSettings::current().expect("默认设置");
+    settings.algo_version = "heat-9.9.9+geo-9.9.9+kw-9.9.9".to_owned();
+    let store = Store::open_with(&db, settings).expect("以旧版本打开");
+    assert!(matches!(
+        store.snapshot(&field.window),
+        Err(StoreError::AlgoVersionMismatch { .. })
+    ));
+    assert!(matches!(
+        store.snapshots(),
+        Err(StoreError::AlgoVersionMismatch { .. })
+    ));
+
+    let mut settings = StoreSettings::current().expect("默认设置");
+    settings.config_hash = "stale-config-hash".to_owned();
+    let store = Store::open_with(&db, settings).expect("以旧配置打开");
+    assert!(matches!(
+        store.snapshot(&field.window),
+        Err(StoreError::ConfigHashMismatch { .. })
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn diff_history_and_source_contributions_are_typed() {
     let dir = temp_dir("query");
     let db = dir.join("pinfall.sqlite");

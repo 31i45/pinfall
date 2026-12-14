@@ -35,18 +35,8 @@ pub fn baseline_from_store(
     for _ in 0..samples {
         previous = previous.previous();
         match store.snapshot(&previous) {
+            // 版本与配置指纹已由 `Store::snapshot` 校验，不符会以 StoreError 显式失败。
             Ok(snapshot) => {
-                let settings = store.settings();
-                if snapshot.algo_version != settings.algo_version
-                    || snapshot.config_hash != settings.config_hash
-                {
-                    return Err(PipelineError::Contract(ContractError::InvalidConfig(
-                        format!(
-                            "基线快照 {} 的算法版本/配置指纹与当前不一致，拒绝混合统计",
-                            previous.start_utc.to_rfc3339()
-                        ),
-                    )));
-                }
                 if used_windows == 0 {
                     previous_ranking = snapshot
                         .field

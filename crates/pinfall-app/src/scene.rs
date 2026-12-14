@@ -480,7 +480,11 @@ mod tests {
         let bytes = std::fs::read(path).expect("真实资产必须存在");
         let asset = GridAsset::decode(&bytes).expect("真实资产必须可解码");
         let theme = theme();
-        let field = HeatField::empty(GeometryWindow::sample(), "heat-0.2.0", Utc::now());
+        let field = HeatField::empty(
+            GeometryWindow::sample(),
+            "heat-0.3.0+geo-0.2.0+kw-0.2.0",
+            Utc::now(),
+        );
         let start = Instant::now();
         let anim = AnimatedField::between(None, &field, &theme.motion, start);
         let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1_000.0, 500.0));

@@ -752,7 +752,16 @@ impl Store {
     }
 
     /// 读取快照并做字节级校验：canonical JSON 重新序列化必须与库内文本一致，摘要必须匹配。
+    ///
+    /// 同时校验快照的算法版本与配置指纹：过期快照一律显式报错，任何调用方都拿不到未校验数据。
     pub fn snapshot(&self, window: &Window) -> StoreResult<StoredSnapshot> {
+        let snapshot = self.snapshot_unchecked(window)?;
+        self.ensure_current(&snapshot)?;
+        Ok(snapshot)
+    }
+
+    /// 只按窗口读取快照内容，不校验版本/指纹；仅供本层组合查询内部使用。
+    fn snapshot_unchecked(&self, window: &Window) -> StoreResult<StoredSnapshot> {
         let conn = self.connection()?;
         let row = conn
             .query_row(
@@ -804,7 +813,7 @@ impl Store {
         })
     }
 
-    /// 已保存的全部快照，按窗口开始时间升序。
+    /// 已保存的全部快照，按窗口开始时间升序；逐窗执行与 [`Store::snapshot`] 相同的校验。
     pub fn snapshots(&self) -> StoreResult<Vec<StoredSnapshot>> {
         let windows = self.windows()?;
         windows.iter().map(|window| self.snapshot(window)).collect()
@@ -865,8 +874,6 @@ impl Store {
     ) -> StoreResult<WindowDiff> {
         let before_snapshot = self.snapshot(before)?;
         let after_snapshot = self.snapshot(after)?;
-        self.ensure_current(&before_snapshot)?;
-        self.ensure_current(&after_snapshot)?;
         let before_cells: BTreeMap<PlaceId, &HeatCell> = before_snapshot
             .field
             .cells
@@ -941,7 +948,6 @@ impl Store {
     pub fn place_history(&self, place: &PlaceId) -> StoreResult<Vec<PlaceHistoryPoint>> {
         let mut out = Vec::new();
         for snapshot in self.snapshots()? {
-            self.ensure_current(&snapshot)?;
             if let Some(cell) = snapshot.field.cell(place) {
                 out.push(PlaceHistoryPoint {
                     window: snapshot.field.window.clone(),
@@ -958,8 +964,8 @@ impl Store {
 
     /// 某窗口的来源贡献明细：文档数降序、来源标识升序。
     pub fn source_contributions(&self, window: &Window) -> StoreResult<Vec<SourceContribution>> {
-        let snapshot = self.snapshot(window)?;
-        self.ensure_current(&snapshot)?;
+        // 先走一次校验版本/指纹的快照读取，过期数据不得进入来源统计。
+        self.snapshot(window)?;
         let conn = self.connection()?;
         let mut stmt = conn.prepare(
             "SELECT source_id, doc_count FROM snapshot_sources\n\
@@ -1152,7 +1158,6 @@ impl Store {
 impl HeatFieldSource for Store {
     fn load(&self, window: &Window) -> ContractResult<HeatField> {
         let snapshot = self.snapshot(window).map_err(contract_error)?;
-        self.ensure_current(&snapshot).map_err(contract_error)?;
         Ok(snapshot.field)
     }
 

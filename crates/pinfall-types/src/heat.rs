@@ -1,10 +1,12 @@
 //! 热度场：流水线的唯一标准输出，渲染层只读它，不在 UI 内做统计。
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::algo::AlgoVersion;
 use crate::canonical::{is_quantized, round4};
 use crate::error::{Error, Result};
 use crate::ids::PlaceId;
@@ -233,12 +235,14 @@ impl HeatField {
             self.window.end_utc,
             self.window.granularity,
         )?;
-        if self.algo_version.is_empty() {
-            return Err(Error::InvalidConfig("algo_version 不能为空".to_owned()));
-        }
+        AlgoVersion::parse(&self.algo_version)?;
 
         let mut previous: Option<&HeatCell> = None;
+        let mut seen_places = BTreeSet::new();
         for cell in &self.cells {
+            if !seen_places.insert(&cell.place) {
+                return Err(Error::NotCanonical("HeatField::cells 含重复 PlaceId"));
+            }
             check_unit("heat", cell.heat)?;
             check_range("lat", cell.lat, -90.0, 90.0)?;
             check_range("lon", cell.lon, -180.0, 180.0)?;
@@ -270,9 +274,19 @@ impl HeatField {
                     field: "breakdown.velocity_z",
                 });
             }
+            if !is_quantized(cell.breakdown.velocity_z) {
+                return Err(Error::NotQuantized(format!(
+                    "breakdown.velocity_z = {}",
+                    cell.breakdown.velocity_z
+                )));
+            }
+            let mut seen_keywords = BTreeSet::new();
             for index in &cell.top_keywords {
                 if usize::try_from(*index).map_or(true, |slot| slot >= self.keywords.len()) {
                     return Err(Error::IndexOutOfRange("HeatCell::top_keywords"));
+                }
+                if !seen_keywords.insert(*index) {
+                    return Err(Error::NotCanonical("HeatCell::top_keywords 含重复下标"));
                 }
             }
             if let Some(earlier) = previous
@@ -296,6 +310,25 @@ impl HeatField {
             }
             check_range("tf_idf", keyword.tf_idf, 0.0, f32::MAX)?;
             check_range("burst", keyword.burst, 0.0, f32::MAX)?;
+            let mut previous_place: Option<&PlaceId> = None;
+            for place in &keyword.places {
+                if let Some(earlier) = previous_place {
+                    match earlier.cmp(place) {
+                        Ordering::Greater => {
+                            return Err(Error::NotCanonical(
+                                "KeywordSummary::places 未按 PlaceId 升序",
+                            ));
+                        }
+                        Ordering::Equal => {
+                            return Err(Error::NotCanonical(
+                                "KeywordSummary::places 含重复 PlaceId",
+                            ));
+                        }
+                        Ordering::Less => {}
+                    }
+                }
+                previous_place = Some(place);
+            }
             if let Some(earlier) = previous
                 && cmp_keywords(earlier, keyword) == Ordering::Greater
             {
@@ -470,5 +503,77 @@ mod tests {
             field.validate(),
             Err(Error::IndexOutOfRange("HeatCell::top_keywords"))
         ));
+    }
+
+    fn keyword(term: &str, places: Vec<PlaceId>) -> crate::keyword::KeywordSummary {
+        crate::keyword::KeywordSummary {
+            term: term.to_owned(),
+            lang: crate::lang::Lang::En,
+            tf: 2,
+            df: 1,
+            tf_idf: 0.5,
+            burst: 0.0,
+            places,
+        }
+    }
+
+    #[test]
+    fn validate_rejects_unquantized_or_non_finite_velocity_z() {
+        let place = PlaceId::Country(CountryCode::new("JP").expect("合法"));
+        let mut field = HeatField::empty(window(), "heat-0.3.0+geo-0.2.0+kw-0.2.0", Utc::now());
+        let mut item = cell(place.clone(), "Japan", 0.5);
+        item.breakdown.velocity_z = 2.123_456_7;
+        field.cells = vec![item];
+        assert!(matches!(field.validate(), Err(Error::NotQuantized(_))));
+
+        let mut item = cell(place, "Japan", 0.5);
+        item.breakdown.velocity_z = f32::NAN;
+        field.cells = vec![item];
+        assert!(matches!(
+            field.validate(),
+            Err(Error::NonFinite {
+                field: "breakdown.velocity_z"
+            })
+        ));
+    }
+
+    #[test]
+    fn validate_rejects_malformed_algo_version() {
+        let mut field = HeatField::empty(window(), "0.3.0", Utc::now());
+        assert!(matches!(field.validate(), Err(Error::InvalidConfig(_))));
+        field.algo_version = "heat-0.3.0+geo-0.2.0+kw-0.2.0+extra-1".to_owned();
+        assert!(matches!(field.validate(), Err(Error::InvalidConfig(_))));
+    }
+
+    #[test]
+    fn validate_rejects_unsorted_or_duplicate_keyword_places() {
+        let country = PlaceId::Country(CountryCode::new("JP").expect("合法"));
+        let city = PlaceId::City(CityId::new(1850147).expect("合法"));
+        let mut field = HeatField::empty(window(), "heat-0.3.0+geo-0.2.0+kw-0.2.0", Utc::now());
+
+        field.keywords = vec![keyword("quake", vec![city.clone(), country.clone()])];
+        assert!(matches!(field.validate(), Err(Error::NotCanonical(_))));
+
+        field.keywords = vec![keyword("quake", vec![country.clone(), country])];
+        assert!(matches!(field.validate(), Err(Error::NotCanonical(_))));
+    }
+
+    #[test]
+    fn validate_rejects_duplicate_top_keyword_indices() {
+        let place = PlaceId::Country(CountryCode::new("JP").expect("合法"));
+        let mut field = HeatField::empty(window(), "heat-0.3.0+geo-0.2.0+kw-0.2.0", Utc::now());
+        field.keywords = vec![keyword("quake", Vec::new())];
+        let mut item = cell(place, "Japan", 0.5);
+        item.top_keywords = vec![0, 0];
+        field.cells = vec![item];
+        assert!(matches!(field.validate(), Err(Error::NotCanonical(_))));
+    }
+
+    #[test]
+    fn validate_rejects_duplicate_place_cells() {
+        let place = PlaceId::Country(CountryCode::new("JP").expect("合法"));
+        let mut field = HeatField::empty(window(), "heat-0.3.0+geo-0.2.0+kw-0.2.0", Utc::now());
+        field.cells = vec![cell(place.clone(), "Japan", 0.9), cell(place, "Japan", 0.5)];
+        assert!(matches!(field.validate(), Err(Error::NotCanonical(_))));
     }
 }

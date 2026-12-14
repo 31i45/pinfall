@@ -85,3 +85,14 @@ windows = { version = "0.101.0", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 zip = "9.9.0"
+
+# 发布构建：单代码生成单元 + fat LTO 换取运行性能与体积；dev/test profile 不受影响。
+# PDB 策略：不生成调试信息、也不 strip，发布 zip 只含 exe，保持 CI 两次构建的字节级可复现；
+# 需要本机符号时用 `CARGO_PROFILE_RELEASE_DEBUG=1` 临时覆盖，不要改这里。
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = 0
+strip = "none"

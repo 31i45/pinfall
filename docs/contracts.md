@@ -6,9 +6,10 @@
 
 1. `crates/pinfall-types/`、根 `Cargo.toml`、`Cargo.lock`、`assets/theme.v1.json`、`assets/heat.config.v1.json`、`fixtures/heatfield.sample.json`、`fixtures/world.grid.sample.bin` 为**只读共享契约**。
 2. 并行会话只能在归属 crate 内新增文件；所需依赖已全部写入 `[workspace.dependencies]`，直接 `dep.workspace = true` 引用，**不得指定版本、不得新增依赖**。
-3. 依赖方向严格单向：`pinfall-types` ← 其他全部；`ingest/geo/keywords → heat → pipeline → store/cli`；`mapgen → 资产文件 → render ← app`；`platform ← app`；`store ← app`（桌面端只读快照，不引入 pipeline）。禁止反向或环状引用。
-4. 采集层禁止引入 async 运行时（`tokio` 等），统一 `ureq` 同步 HTTP。
-5. 失败必须显式返回错误：网络、解析、数据缺失、版本不符都不得静默降级、不得伪造数据。
+3. 依赖方向严格单向：`pinfall-types` ← 其他全部；`ingest/geo/keywords → heat → pipeline → store → export`（`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产文件 → render ← app`；`platform ← app`；`store/export ← app`（桌面端只读快照，不引入 pipeline）。禁止反向或环状引用。
+4. `app` 是唯一组合根：允许依赖 `store`、`export`、`render`、`platform`，并负责构造具体后端；`render` 不得依赖 `app`、`store` 或 `pipeline`；`pipeline` 不得依赖 `app` 或 `render`。UI 取数与渲染之间只传 `HeatField`/渲染输入。
+5. 采集层禁止引入 async 运行时（`tokio` 等），统一 `ureq` 同步 HTTP。
+6. 失败必须显式返回错误：网络、解析、数据缺失、版本不符都不得静默降级、不得伪造数据。
 
 ## 2. 模块索引（`pinfall-types`）
 
@@ -56,16 +57,17 @@ pub struct HeatCell {
 - `schema == 2`，否则 `Error::UnsupportedSchema`。schema v2 新增 `HotState::Unknown`（JSON 为
   `unknown`），旧 v1 读取器无法识别该枚举，因此**任何 v1 快照都必须由 v2 读取侧明确返回
   `Error::UnsupportedSchema { found: 1, supported: 2 }`**，不得按 v2 接收或静默迁移。
-- 窗口合法（`start < end`），`algo_version` 非空。
+- 窗口合法（`start < end`），`algo_version` 必须能由 `AlgoVersion::parse` 解析为
+  `heat-<v>+geo-<v>+kw-<v>`（三层版本齐全、顺序固定、无多余段）。
 - `heat` 与 `breakdown.{coverage,sources,velocity,recency,concentration}` ∈ `[0,1]`。
-- `lat` ∈ `[-90,90]`、`lon` ∈ `[-180,180]`、`breakdown.concentration_raw ≥ 0`、`velocity_z` 有限。
+- `lat` ∈ `[-90,90]`、`lon` ∈ `[-180,180]`、`breakdown.concentration_raw ≥ 0`、`velocity_z` 有限且已量化。
 - 所有浮点必须已量化到 4 位小数，否则 `Error::NotQuantized`。外部 JSON 反序列化先在
   `f64` 中验证精度，再窄化为 `f32`；即使多余精度小于该数量级的 `f32` 分辨率（例如
   `0.420000001`）也必须拒绝，不得先舍入成合法值后通过校验。
 - `name_en` 非空，`doc_count ≥ 1`。
-- `top_keywords` 下标必须落在 `keywords` 范围内。
-- `cells` 满足 `cmp_cells` 非降序，`keywords` 满足 `cmp_keywords` 非降序，否则 `Error::NotCanonical`。
-- 关键词：`term` 非空、`df ≥ 1`、`tf ≥ df`、`tf_idf ≥ 0`、`burst ≥ 0`。
+- `top_keywords` 下标必须落在 `keywords` 范围内且不得重复。
+- `cells` 满足 `cmp_cells` 非降序且不得出现重复 `PlaceId`，`keywords` 满足 `cmp_keywords` 非降序，否则 `Error::NotCanonical`。
+- 关键词：`term` 非空、`df ≥ 1`、`tf ≥ df`、`tf_idf ≥ 0`、`burst ≥ 0`，`places` 按 `PlaceId` 升序且去重。
   `term` 是**展示词项**：中文为原词，英文为窗口内出现次数最多的表层词形（并列取字典序最小），
   短语按逐词表层词形拼接；去重与排序的词干口径由 S3 内部保证，不出现在契约字段中。
 - 空输入返回**合法空场**（`cells: []`），不是错误。
@@ -132,7 +134,11 @@ RawItem            (S1 采集：原始 URL/标题/时间/语言提示/geo_hints)
 | `HeatFieldSource::load(window)` | S8 | UI 单窗口取数入口；版本或指纹不符必须报错 |
 | `HeatFieldSource::load_many(windows)` | S8 | 按输入顺序返回一一对应的结果；默认逐窗调用 `load`，后端可覆盖为共享一次只读快照的批读，不得省略错误或改变顺序 |
 
-`app` 与 `render` **只能**依赖 `HeatField` 与 `HeatFieldSource`，不得依赖 `pipeline`、`store` 或任何具体后端类型。
+`app` 是唯一组合根，可以依赖 `store`/`export` 并构造具体后端；`render` **只能**依赖 `HeatField` 与渲染输入，
+不得依赖 `app`、`pipeline`、`store` 或任何具体后端类型。UI 单窗口取数统一走 `HeatFieldSource`。
+
+> 现状说明：`pipeline → store` 仍是既有编排方向（`baseline_from_store`、`build_and_store` 的持久化）。
+> 若要进一步收敛为「`pipeline` 不依赖 `store`」，需要把快照持久化拆到独立编排层，属 M2 架构决策，本版本未实施。
 
 ### 5.1 快照持久化与恢复
 

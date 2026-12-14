@@ -594,4 +594,49 @@ mod tests {
         let error = csv_bytes(&field).expect_err("下标越界必须报错");
         assert!(error.to_string().contains("下标越界"), "{error}");
     }
+
+    #[test]
+    fn stale_snapshot_is_rejected_for_every_store_export_format() {
+        let field = sample_field();
+        let dir = temp_dir("stale");
+        let db = dir.join("pinfall.sqlite");
+        {
+            let store = Store::open(&db).expect("打开存储");
+            let settings = StoreSettings::current().expect("当前设置");
+            store
+                .save_snapshot(&field, &SnapshotMeta::new(settings.config_hash, Vec::new()))
+                .expect("保存快照");
+        }
+
+        let mut stale = StoreSettings::current().expect("默认设置");
+        stale.algo_version = "heat-9.9.9+geo-9.9.9+kw-9.9.9".to_owned();
+        let store = Store::open_with(&db, stale).expect("以过期版本打开");
+        for format in ExportFormat::ALL {
+            let error = export_store(&store, &field.window, format, &dir, None)
+                .expect_err("过期快照必须拒绝导出");
+            assert!(
+                matches!(
+                    error,
+                    ExportError::Store(pinfall_store::StoreError::AlgoVersionMismatch { .. })
+                ),
+                "{format:?}: {error}"
+            );
+        }
+
+        let mut stale = StoreSettings::current().expect("默认设置");
+        stale.config_hash = "stale-config-hash".to_owned();
+        let store = Store::open_with(&db, stale).expect("以过期配置打开");
+        for format in ExportFormat::ALL {
+            let error = export_store(&store, &field.window, format, &dir, None)
+                .expect_err("过期配置必须拒绝导出");
+            assert!(
+                matches!(
+                    error,
+                    ExportError::Store(pinfall_store::StoreError::ConfigHashMismatch { .. })
+                ),
+                "{format:?}: {error}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
