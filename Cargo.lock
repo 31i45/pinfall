@@ -3050,7 +3050,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pinfall-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "chrono",
@@ -3074,7 +3074,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "clap",
@@ -3098,7 +3098,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pinfall-render",
@@ -3112,7 +3112,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-geo"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "clap",
@@ -3128,7 +3128,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-heat"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pinfall-types",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-ingest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "csv",
@@ -3155,7 +3155,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-keywords"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "jieba-rs",
@@ -3170,7 +3170,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-mapgen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "csv",
  "geojson",
@@ -3185,7 +3185,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-pipeline"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pinfall-store",
@@ -3199,7 +3199,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "raw-window-handle",
  "serde",
@@ -3210,7 +3210,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "chrono",
@@ -3226,7 +3226,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "pinfall-types",
@@ -3239,7 +3239,7 @@ dependencies = [
 
 [[package]]
 name = "pinfall-types"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",

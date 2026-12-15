@@ -352,6 +352,11 @@ pre-release（未签名）：Release 地址 <https://github.com/31i45/pinfall/re
 逐项复核哈希与 PE 子系统。远端资产哈希以 Release 的 `SHA256SUMS.txt` 为准；单 exe 布局的
 新值由 CI 打包后生成，本文件不预填：
 
+**包版本**：`[workspace.package].version` 当前是 **0.2.0**（2026-12-15 从 0.1.0 升上来），
+`release.yml` 的 tag 校验要求 tag 等于 `v{version}`，所以下一个 tag 应为 `v0.2.0`。
+包版本与 `AlgoVersion` 四段串是两件事，算法版本仍是
+`heat-0.4.0+geo-0.3.0+kw-0.3.0+src-0.1.0`。
+
 | 资产 | SHA256 |
 |---|---|
 | `pinfall-windows-x86_64.zip` | 以 Release 的 `SHA256SUMS.txt` 为准 |

@@ -1,10 +1,12 @@
 # Changelog
 
-本文件按里程碑归纳已经落地的变更。当前没有任何正式版本号：
-`Unreleased` 表示「已进入仓库、尚未发版」。历史 tag `v0.1.2` 的发布物是双 exe 旧布局，
-与当前单 exe 形态不可混用。
+本文件按里程碑归纳已经落地的变更。当前包版本是 **0.2.0**（`[workspace.package].version`，
+**尚未打 tag 发版**）：`Unreleased` 表示「已进入仓库、尚未发布」。历史 tag `v0.1.0`/`v0.1.1`/
+`v0.1.2` 的发布物是双 exe 旧布局，与当前单 exe 形态不可混用。
+包版本与 `AlgoVersion` 四段串是两件事：算法版本仍是
+`heat-0.4.0+geo-0.3.0+kw-0.3.0+src-0.1.0`，不随包版本变化。
 
-## Unreleased
+## 0.2.0（Unreleased）
 
 ### M1 · 契约收紧
 
@@ -49,10 +51,38 @@
   「包内可执行文件数量 == 1」断言；`release.yml` 在 publish 前检查 tag 与 workspace 版本一致，
   下载资产后重新执行 `verify-package.ps1`（M5.2）。
 
+### M6 · 来源工程与非英语语言层
+
+- 采集从串行改为**有界并发 + 全局截止 + 每源状态**（M6.2）：`app` 预设 20 源 / 5 秒 / 4 路 /
+  45 秒截止，`full` 43 源 / 10 秒 / 8 路；Linux 上用 TEST-NET 不可路由地址实测
+  20 源 25.92 秒、43 源 31.18 秒（不是真实网络）。
+- 父进程预算与采集层截止错开（M6.3）：`refresh::BUDGET` 45 → **60 秒**，采集层 45 秒截止后
+  留出 partial 构建与落库窗口；`build --live` 额外写 `<db>.sources.json` 结构化源状态，
+  桌面顶栏据此显示「N/M 源可用」，没有记录时显式显示未知，不伪造成全绿。
+- 源工程修正（M6.4）：`euobserver.world` 换 canonical `https://euobserver.com/feed/`；
+  支持 RSS 1.0/RDF 根元素（`science`、`nature`）；解析只看内容、不看 `Content-Type`
+  （`africanews`）；`science` 的 `<dc:date>` 内部 ASCII 空白导致 `published_at` 降级为
+  `BatchOnly` 已修（只归一该元素内部空白）；`xinhua.zh` 实测 300 条，决定保留
+  `max_items_per_source=200` 并把「这是配置上限」写进文档，不静默丢条目。
+- 非英语语言层（M6.5）：`Lang` 增 `Fr/De/Es`；关键词层把拉丁分词器参数化为
+  「语种 + Snowball 词干 + 停用词表」，新增 `assets/stopwords/{fr,de,es}.txt`；
+  `lang_hint` 参与拉丁文本的语种判定（汉字优先，不猜语种）。启用 Le Monde / tagesschau /
+  El País，`full` 43 → **46** 源、`app` 20 → **23** 源（同法实测 30.67 秒）；
+  `KEYWORD_VERSION` 0.2.0 → **0.3.0**，重建 heat 金样与离线 cassette；ja/ru/ar/pt 只登记为
+  后续项，本轮未实施。
+- CI 修复：`pinfall-platform` 两处 Windows 专属测试模块的未使用导入（Windows 目标
+  `clippy -D warnings` 的失败点）已修。**该提交尚未推送，CI 仍未转绿，打包链从未执行。**
+
 ## 尚未完成（不写入版本承诺）
 
+- 0.2.0 **尚未打 tag、未发版**：`release.yml` 的 tag 校验现在与包版本对齐，下个 tag 应为
+  `v0.2.0`；Release 流程本身仍从未在单 exe 布局上跑通。
 - 单 exe 版的 Windows CI **已实跑但未全绿**：fmt 与 workspace 测试通过，`Run Clippy` 长期失败，
   打包/mapgen/哈希/`verify-package.ps1` 因此从未执行；2026-12-15 已定位并本地修掉
   `pinfall-platform` 两处 Windows 专属测试模块的未使用导入（提交未推送，见 backlog §18）。
   真机视觉基线、GUI 自动化、代码签名、干净 VM、真实断电、480 分钟浸泡仍未完成。
+- M6.5 的非英语能力只做到「机械层可测」：法/德/西三语的分词、词干与停用词有单测，
+  但**没有真实法语/德语/西语新闻语料的关键词质量评估**；Le Monde / tagesschau / El País
+  的真实响应在本沙箱取不到（TLS 握手中断），三源回放夹具是手工构造的最小 RSS；
+  非英语文档的地理锚定表现未评估。
 - 详见 [docs/backlog.md](docs/backlog.md)。

@@ -730,12 +730,12 @@ Windows 打包依赖 MSVC 链接器、`+crt-static` 与 PowerShell 7；真机视
    `provenance`，`generated_at` 取窗口结束而非墙钟，不含路径、主机或平台字段；
    `to_canonical_json` 固定键序、`round4` 后交给 serde_json 做最短往返格式化，
    SHA-256 的输入因此与平台无关。真正的 Windows 复验仍只能等第一次打包执行。
-5. **发版前必须先升 workspace 版本（未修，需产品决策）**：`release.yml` 的 tag 校验要求
-   tag 等于 `v[workspace.package].version`，而 `Cargo.toml` 当前是 `0.1.0`，
-   已发布 tag 是 `v0.1.2`。因此现在推任何 `v*` tag 都会在 publish 前失败（`v0.1.0` 已被
-   历史占用且低于已发布版本）。最小修复是把 `[workspace.package].version` 提到 `0.1.3`
-   或更高并同步 `Cargo.lock`，但版本号语义（补丁 vs 特性）属产品决策，且 `Cargo.lock`
-   是只读共享契约，本轮**只记录不改**。
+5. **workspace 包版本已升到 0.2.0（2026-12-15 已修）**：`release.yml` 的 tag 校验要求
+   tag 等于 `v[workspace.package].version`；此前 `Cargo.toml` 是 `0.1.0`、已发布 tag 是
+   `v0.1.2`，任何新 `v*` tag 都会在 publish 前失败。用户已定版本 **0.2.0**，
+   `Cargo.toml` 与 `Cargo.lock`（13 个 workspace 成员）已同步，下个 tag 应为 `v0.2.0`。
+   注意包版本与 `AlgoVersion` 四段串无关，算法版本仍是
+   `heat-0.4.0+geo-0.3.0+kw-0.3.0+src-0.1.0`，本次未动。
 
 **验收标准**
 
