@@ -22,66 +22,104 @@ Source（RssSource / GdeltGkgSource）
 ## 2. 来源矩阵
 
 `fixtures/ingest/sources.example.json` 是内置的完整公开源清单（不含付费墙、不需要账号）：
-19 个 RSS + 1 个 GDELT GKG（共 20 个），`timeout_secs=5`、`retry_once=false`。
-`fixtures/ingest/sources.app.json` 是桌面默认的快速子集：8 个 RSS，同样 5 秒超时、不重试、
-不含 GDELT；它必须始终是完整清单的子集。两个预设都开启「单源失败不中止」
-（`Pipeline::with_partial_sources(true)`）：单个来源失败只记录警告并继续使用其余来源，
-**全部来源都失败**时才报错，不会产出空快照。完整 GDELT 仍通过
-`--sources-preset full` 或显式 `--sources` 使用。
+**42 个 RSS + 1 个 GDELT GKG（共 43 个）**，`timeout_secs=10`、`retry_once=false`、
+`concurrency=8`、`deadline_secs=600`、`per_domain_qps=0.5` / `global_qps=2.0`。
+`fixtures/ingest/sources.app.json` 是桌面默认的快速子集：**20 个 RSS**，`timeout_secs=5`、
+`concurrency=4`、`deadline_secs=45`、不重试、不含 GDELT。**app 必须始终是 full 的子集**
+（可执行断言见 §7.2）。两个预设都开启「单源失败不中止」
+（`Pipeline::with_partial_sources(true)`）：单个来源失败/超时/取消只记录状态并继续使用其余来源，
+**一个都没完成**时才报错，不会产出空快照。完整 GDELT 仍通过 `--sources-preset full`
+或显式 `--sources` 使用；GDELT 不进 app 启动路径。
 
-下表逐源记录类型、地址、语言、地区、许可、预设归属与**最近一次实测可达性**。
-旧清单 10 个源（3 个当前不可达但保留 + 6 个保留 RSS + GDELT）的测量条件固定为：2026-12-12、中国大陆网络、
+M6.2 的排序原则（与 M6.1 一致，写进断言避免漂移）：
+
+1. **重要性第一，可达性只描述当前环境健康状态**。BBC / Guardian / Al Jazeera 即使在当前
+   环境 0/3 可达，仍然在 app 20 里；运行期由 partial 逐源跳过并记录，**不作为移除理由**。
+2. **app 与 full 的顺序是「桌面优先」**：full 的前 20 个 id 与 app 完全一致，另 22 个
+   RSS + GDELT 只在 `full` 中启用。
+3. **3 个非英语源暂缓**：`lemonde.world`（法语）、`tagesschau.de`（德语）、
+   `elpais.world`（西语）**不启用**——当前 `Lang` 只有 `Zh` / `En` / `Unknown`，
+   它们会被标成英文并走英文词干，属于错误数据；也不允许写 `lang_hint=en` 糊过去。
+   等 `Lang` 扩展后再按 §7.3 复测加入。
+4. **M6.1 的 3 个源按重要性降级**（不是网络原因）：`thelocal.de`、`globalnews.world`、
+   `japantoday.all` 不再进入 full。
+5. **这是「结构性覆盖 + 明确的不可得源」，不是「全球覆盖」**：Reuters 公开 RSS 已下线、
+   AP 无公开 RSS，部分媒体在当前环境不可达；覆盖证据逐条在 §2.1/§2.2，缺口不隐藏。
+
+下表逐源记录名称、类型、地址、语言、地区、免费/许可、feed 状态、预设归属与
+**当前环境健康状态**。`PASS`/`FAIL` 的实测条件固定为：2026-12-12、中国大陆网络、
 **未使用任何代理或翻墙手段**、单源超时 10 秒、UA = `Pinfall/0.2 (contact: maintainer@pinfall.tools)`；
-"FAIL" 一律是直连失败，不是没测。M6.1 新增的源标注「未复测」：本轮沙箱（Linux、无外网）
-不能替它们背书，只记录来源审计（2026-12-15，main 分支）的判定。
+"FAIL" 一律是直连失败，不是没测。标「未复测」的源只有 2026-12-15 的来源审计判定，
+本轮 Linux 沙箱不替它们背书。
 
-| id | 类型 | 地址 | 语言 | 地区 | 免费/许可 | 预设 | 当前环境健康状态 |
-|---|---|---|---|---|---|---|---|
-| `bbc.world` | RSS | `https://feeds.bbci.co.uk/news/world/rss.xml` | en | 英国 | BBC 公开发布的 RSS，仅供个人阅读；正文版权归 BBC | full | **不可达**（2026-12-12）：直连超时，10 秒内无 HTTP 状态；运行期按 partial 跳过并记录健康状态 |
-| `guardian.world` | RSS | `https://www.theguardian.com/world/rss` | en | 英国 | Guardian 公开 RSS；内容按其开放条款使用 | full | **不可达**（2026-12-12）：直连超时；运行期按 partial 跳过并记录健康状态 |
-| `aljazeera.all` | RSS | `https://www.aljazeera.com/xml/rss/all.xml` | en | 卡塔尔 | Al Jazeera 公开 RSS；正文版权归其所有 | full | **不可达**（2026-12-12）：直连超时；运行期按 partial 跳过并记录健康状态 |
-| `people.world` | RSS | `https://www.people.com.cn/rss/world.xml` | zh | 中国 | 公开 RSS，仅取元数据 | app + full | **PASS**（2026-12-12）：HTTP 200，100 条 `<item>`（`pubDate` 只到日期） |
-| `chinanews.scroll` | RSS | `https://www.chinanews.com.cn/rss/scroll-news.xml` | zh | 中国 | 公开 RSS，仅取元数据 | app + full | **PASS**（2026-12-12）：HTTP 200，30 条 `<item>` |
-| `xinhua.world` | RSS | `https://www.xinhuanet.com/english/rss/worldrss.xml` | en | 中国 | 新华网英文版公开 RSS | app + full | **PASS**（2026-12-12）：HTTP 200，20 条 `<item>` |
-| `npr.world` | RSS | `https://feeds.npr.org/1004/rss.xml` | en | 美国 | NPR 公开 RSS，仅取元数据 | app + full | **PASS**（2026-12-12）：HTTP 200，10 条 `<item>` |
-| `france24.world` | RSS | `https://www.france24.com/en/rss` | en | 法国 | France 24 公开 RSS，仅取元数据 | app + full | **PASS**（2026-12-12）：HTTP 200，24 条 `<item>` |
-| `unnews.all` | RSS | `https://news.un.org/feed/subscribe/en/news/all/rss.xml` | en | 国际（联合国） | 公开 RSS；路径含 `subscribe` 只是路由名，无需注册或付费 | app + full | **PASS**（2026-12-12）：HTTP 200，30 条 `<item>` |
-| `yonhap.en` | RSS | `https://en.yna.co.kr/RSS/news.xml` | en | 韩国 | 韩联社英文公开 RSS，仅取元数据 | app + full | **未复测**（来源审计判定可达，2026-12-15） |
-| `sbs.news` | RSS | `https://www.sbs.com.au/news/feed` | en | 澳大利亚 | SBS News 公开 RSS，仅取元数据 | app + full | **未复测**（来源审计判定可达，2026-12-15） |
-| `thenational.all` | RSS | `https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml` | en | 阿联酋 | The National 公开 RSS，仅取元数据 | full | **未复测**（来源审计判定可达，2026-12-15） |
-| `africanews.all` | RSS | `https://www.africanews.com/feed/rss` | en | 泛非 | Africanews 公开 RSS，仅取元数据 | full | **未复测**（来源审计判定可达，2026-12-15） |
-| `globalnews.world` | RSS | `https://globalnews.ca/world/feed/` | en | 加拿大 | Global News 公开 RSS，仅取元数据 | full | **未复测**（来源审计判定可达，2026-12-15） |
-| `euobserver.all` | RSS | `https://euobserver.com/rss` | en | 欧盟（比利时） | EUobserver 公开 RSS，仅取元数据 | full | **未复测**（来源审计判定可达，2026-12-15） |
-| `japantoday.all` | RSS | `https://japantoday.com/feed/atom` | en | 日本 | Japan Today 公开 Atom，仅取元数据 | full | **未复测**（来源审计判定可达，2026-12-15） |
-| `arstechnica.all` | RSS | `https://feeds.arstechnica.com/arstechnica/index` | en | 美国 | Ars Technica 公开 RSS，仅取元数据 | full | **未复测**（来源审计判定可达，2026-12-15） |
-| `who.news` | RSS | `https://www.who.int/rss-feeds/news-english.xml` | en | 国际（WHO） | 世界卫生组织公开 RSS，仅取元数据 | full | **未复测**（来源审计判定可达，2026-12-15） |
-| `thelocal.de` | RSS | `https://www.thelocal.de/feeds/rss.php` | en | 德国 | The Local Germany 英文版公开 RSS，仅取元数据 | full | **未复测**（来源审计判定可达，2026-12-15） |
-| `gdelt.gkg` | GDELT GKG | `https://data.gdeltproject.org/gdeltv2/lastupdate.txt` | — | 国际 | GDELT 公开开放数据（可自由使用，需署名 GDELT Project） | full | **PASS**（2026-12-12）：HTTP 200（319 字节清单） |
+| id | 名称 | 类型 | 地址 | 语言 | 地区 | 免费/许可 | feed 状态 | 预设 | 当前环境健康状态 |
+|---|---|---|---|---|---|---|---|---|---|
+| `bbc.world` | BBC World | RSS 2.0 | `https://feeds.bbci.co.uk/news/world/rss.xml` | en | 英国 | BBC 公开发布的 RSS，仅个人阅读；正文版权归 BBC | 公开 RSS；2026-12-12 直连超时 | app + full | **FAIL**（2026-12-12）：10 秒内无 HTTP 状态；partial 跳过并记录 |
+| `guardian.world` | The Guardian World | RSS 2.0 | `https://www.theguardian.com/world/rss` | en | 英国 | Guardian 公开 RSS；按开放条款使用 | 公开 RSS；2026-12-12 直连超时 | app + full | **FAIL**（2026-12-12）：直连超时；partial 跳过并记录 |
+| `npr.world` | NPR World | RSS 2.0 | `https://feeds.npr.org/1004/rss.xml` | en | 美国 | 公开 RSS，仅取元数据 | HTTP 200，10 条 `<item>`（2026-12-12） | app + full | **PASS** |
+| `aljazeera.all` | Al Jazeera 全站 | RSS 2.0 | `https://www.aljazeera.com/xml/rss/all.xml` | en | 卡塔尔 | Al Jazeera 公开 RSS；正文版权归其所有 | 公开 RSS；2026-12-12 直连超时 | app + full | **FAIL**（2026-12-12）：直连超时；partial 跳过并记录 |
+| `france24.world` | France 24 English | RSS 2.0 | `https://www.france24.com/en/rss` | en | 法国 | 公开 RSS，仅取元数据 | HTTP 200，24 条 `<item>`（2026-12-12） | app + full | **PASS** |
+| `dw.world` | DW World（英文） | RDF（RSS 1.0） | `https://rss.dw.com/rdf/rss-en-world` | en | 德国 | 公开 RSS，仅取元数据 | 公开 feed；2026-12-12 直连超时 | app + full | **FAIL**（2026-12-12）：直连超时；partial 跳过并记录 |
+| `rfi.en` | RFI English | RSS 2.0 | `https://www.rfi.fr/en/rss` | en | 法国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `cbc.world` | CBC World | RSS 2.0 | `https://www.cbc.ca/webfeed/rss/rss-world` | en | 加拿大 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `sbs.news` | SBS News | RSS 2.0 | `https://www.sbs.com.au/news/feed` | en | 澳大利亚 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `unnews.all` | UN News 全部 | RSS 2.0 | `https://news.un.org/feed/subscribe/en/news/all/rss.xml` | en | 国际（联合国） | 公开 RSS；路径含 `subscribe` 只是路由名，无需注册或付费 | HTTP 200，30 条 `<item>`（2026-12-12） | app + full | **PASS** |
+| `cna.asia` | CNA（亚洲新闻台） | RSS 2.0 | `https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml` | en | 新加坡 | 公开 RSS，仅取元数据 | 公开 feed；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `yonhap.en` | 韩联社英文 | RSS 2.0 | `https://en.yna.co.kr/RSS/news.xml` | en | 韩国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `thehindu.world` | The Hindu International | RSS 2.0 | `https://www.thehindu.com/news/international/feeder/default.rss` | en | 印度 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `people.world` | 人民网国际 | RSS 2.0 | `https://www.people.com.cn/rss/world.xml` | zh | 中国 | 公开 RSS，仅取元数据 | HTTP 200，100 条 `<item>`（`pubDate` 只到日期） | app + full | **PASS**（2026-12-12） |
+| `chinanews.scroll` | 中国新闻网滚动 | RSS 2.0 | `https://www.chinanews.com.cn/rss/scroll-news.xml` | zh | 中国 | 公开 RSS，仅取元数据 | HTTP 200，30 条 `<item>`（2026-12-12） | app + full | **PASS**（2026-12-12） |
+| `xinhua.world` | 新华网英文国际 | RSS 2.0 | `https://www.xinhuanet.com/english/rss/worldrss.xml` | en | 中国 | 公开 RSS，仅取元数据 | HTTP 200，20 条 `<item>`（2026-12-12） | app + full | **PASS**（2026-12-12） |
+| `cgtn.world` | CGTN World | RSS 2.0 | `https://www.cgtn.com/subscribe/rss/section/world.xml` | en | 中国 | 公开 RSS，仅取元数据 | HTTP 200，50 条 `<item>`（2026-12-12） | app + full | **PASS**（2026-12-12） |
+| `thenational.ae` | The National（阿联酋） | RSS 2.0 | `https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml` | en | 阿联酋 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `africanews` | Africanews | RSS 2.0 | `https://www.africanews.com/feed/rss` | en | 泛非 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `arstechnica` | Ars Technica | RSS 2.0 | `https://feeds.arstechnica.com/arstechnica/index` | en | 美国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `xinhua.zh` | 新华网时政 | RSS 2.0 | `https://www.xinhuanet.com/politics/news_politics.xml` | zh | 中国 | 公开 RSS，仅取元数据 | HTTP 200，300 条 `<item>`（2026-12-12） | full | **PASS**（2026-12-12） |
+| `globaltimes.world` | 环球时报英文 | RSS 2.0 | `https://www.globaltimes.cn/rss/outbrain.xml` | en | 中国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `euronews.world` | Euronews World | RSS 2.0 | `https://www.euronews.com/rss?level=theme&name=news` | en | 欧洲（法国） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `politico.eu` | Politico Europe | RSS 2.0 | `https://www.politico.eu/feed/` | en | 欧盟 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `euobserver.world` | EUobserver | RSS 2.0 | `https://euobserver.com/rss` | en | 欧盟（比利时） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `japantimes` | The Japan Times | RSS 2.0 | `https://www.japantimes.co.jp/feed/` | en | 日本 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `focustaiwan` | Focus Taiwan | RSS 2.0 | `https://focustaiwan.tw/rss/` | en | 中国台湾 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `straitstimes` | The Straits Times World | RSS 2.0 | `https://www.straitstimes.com/news/world/rss.xml` | en | 新加坡 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `scmp.world` | SCMP World | RSS 2.0 | `https://www.scmp.com/rss/91/feed` | en | 中国香港 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `nyt.world` | NYT World | RSS 2.0 | `https://rss.nytimes.com/services/xml/rss/nyt/World.xml` | en | 美国 | 公开 RSS（正文付费） | 公开 RSS；2026-12-12 直连超时 | full | **FAIL**（2026-12-12）：直连超时；partial 跳过并记录 |
+| `wsj.world` | WSJ World News | RSS 2.0 | `https://feeds.a.dj.com/rss/RSSWorldNews.xml` | en | 美国 | 公开 RSS（正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `ft.world` | Financial Times Home | RSS 2.0 | `https://www.ft.com/rss/home` | en | 英国 | 公开 RSS（正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `economist.intl` | The Economist International | RSS 2.0 | `https://www.economist.com/international/rss.xml` | en | 英国 | 公开 RSS（正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `mee.world` | Middle East Eye | RSS 2.0 | `https://www.middleeasteye.net/rss` | en | 中东 / 英国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `theverge` | The Verge | Atom | `https://www.theverge.com/rss/index.xml` | en | 美国 | 公开 Atom，仅取元数据 | 公开 Atom；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `wired` | WIRED | RSS 2.0 | `https://www.wired.com/feed/rss` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `technologyreview` | MIT Technology Review | RSS 2.0 | `https://www.technologyreview.com/feed/` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `ieee.spectrum` | IEEE Spectrum | RSS 2.0 | `https://spectrum.ieee.org/feeds/feed.rss` | en | 美国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `science` | Science News | RSS 2.0 | `https://www.science.org/rss/news_current.xml` | en | 美国 | 公开 RSS（正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `nature` | Nature | RSS 2.0 | `https://www.nature.com/nature.rss` | en | 英国 | 公开 RSS（正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `stat` | STAT News | RSS 2.0 | `https://www.statnews.com/feed/` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `who.news` | WHO News | RSS 2.0 | `https://www.who.int/rss-feeds/news-english.xml` | en | 国际（WHO） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `gdelt.gkg` | GDELT GKG | GDELT 15 分钟批次 | `https://data.gdeltproject.org/gdeltv2/lastupdate.txt` | — | 国际 | GDELT 开放数据（可自由使用，需署名 GDELT Project） | HTTP 200（319 字节清单，2026-12-12） | full | **PASS**（2026-12-12） |
 
-覆盖口径：内置 20 个源 = 19 个 RSS（2 个中文 + 17 个英文/国际）+ 1 个开放数据源；
-其中 **7 个有 2026-12-12 实测 PASS**（人民网、中国新闻网、新华网英文、NPR、France 24、
-UN News、GDELT），**10 个 M6.1 新增源未复测**（8 个 full 新源 + `yonhap.en` + `sbs.news`），
-**3 个当前环境不可达但保留在清单内**（BBC / Guardian / Al Jazeera）。
+覆盖口径：内置 43 个源 = 42 个 RSS（3 个中文 + 39 个英文/国际）+ 1 个开放数据源；
+其中 **9 个有 2026-12-12 实测 PASS**（人民网、中国新闻网、新华网英文、新华网时政、CGTN、
+NPR、France 24、UN News、GDELT），**5 个 FAIL 但保留**（BBC、Guardian、Al Jazeera、DW、
+NYT：按重要性判断留在清单内，运行期 partial 跳过并记录），**其余 29 个未复测**
+（只有来源审计记录，不代表已经联网验收）。
 
-**源的存在性与网络可达性分开判断**：BBC / Guardian / Al Jazeera 是重要来源，保留在
-`full` 清单里；当前环境拿不到只影响运行期健康状态（`allow_partial_sources=true`：
-逐源跳过并记录警告/失败原因），**不作为移除源的理由**，也不影响其他来源构建。
-`docs/sources.md` 只记录当前环境的可达性事实，不据此增删来源。
+**源的存在性与网络可达性分开判断**：当前环境拿不到的来源照常留在清单里，运行期由
+partial 逐源跳过并记录状态，**不作为移除源的理由**；反过来，可达也不是保留的理由——
+`thelocal.de` / `globalnews.world` / `japantoday.all` 是按重要性降级，与网络无关（§2.2）。
 
 **覆盖边界（来源审计结论，2026-12-15；口径：8 源最小可信 / 15 源需并发）**：
 
 - **8 源最小可信**：8 × 5 秒超时 + 全局 4 QPS 排队，2026-12-15 在 Linux 上用 8 个
-  不可路由的 TEST-NET 地址模拟「全部超时」，实测 **40.18 秒**，压在桌面 45 秒刷新预算内；
-  再加源、再抬超时都会直接击穿预算；
-- **15 源需并发**：20 个源串行最坏 100 秒，已远超 45 秒；同样的方法实测 11 源全超时为
-  **55.20 秒**，所以 M6.2 并发落地前 app 不能从 8 源扩到 11 源。要上到 14–15 个源必须
-  3–4 路并发 + 全局截止时间（当前分支不做并发采集）；
-- **app 的扩源顺序**：本轮桌面仍是 8 源；M6.2 并发落地后把 BBC / Guardian / Al Jazeera
-  加进 app，8 → 11。原因不是「永久排除」，而是当前串行预算装不下 11 个 5 秒超时源；
-- **这不是「全球覆盖」**：Reuters 公开 RSS 已下线、AP 没有公开 RSS、NYT / CNN / DW
-  在当前环境同样不可达（见 §2.2）；内置清单只保证「列出的都能合规访问」，
-  不保证「覆盖了主流媒体或每个地区」。要扩展覆盖，请按 §2.2 的候选表逐条实测后再加，
-  并把可达性回写本表。
+  不可路由的 TEST-NET 地址模拟「全部超时」，实测 **40.18 秒**，当时压在桌面 45 秒预算内；
+- **15 源需并发**：20 个源串行最坏 100 秒，远超 45 秒；同样的方法实测 11 源全超时
+  **55.20 秒**。M6.2 落地 4 路并发 + 45 秒全局截止后，app 才从 8 源扩到 20 源；
+- **M6.2 的预算重算**（4 路并发、5 秒超时、20 源、全局 4 QPS）：
+  20 / 4 = 5 批 × 5 秒 = 25 秒网络上限，叠加全局 4 QPS 的 4.75 秒排队，**约 30 秒**，
+  留约 15 秒给锚定/关键词/热度/落库；full 是 43 源、8 路、10 秒超时、2 QPS，
+  RSS 部分约 60–80 秒，GDELT 单源 4–6 分钟，由 `deadline_secs=600` 兜底；
+- **这不是「全球覆盖」**：内置清单只保证「列出的都能合规访问」，不保证「覆盖了主流媒体
+  或每个地区」。要扩展覆盖，请按 §2.2 的候选表逐条实测后再加，并把结果回写本表。
 
 所有条目都满足：**公开可访问、无需登录、无付费墙、不绕过任何限制**。
 Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文、不再分发全文。
@@ -100,50 +138,66 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 
 结论与做法：
 
-- **BBC / Guardian / Al Jazeera 保留在 `full` 清单里**（M6.1 修正后的原则：源的重要性第一，
-  可达性只描述当前环境健康状态，不构成增删依据）。当前环境对它们 0/3 可达，运行期由
-  `allow_partial_sources=true` 逐源跳过并记录失败原因，不影响其他来源构建；
+- **当前环境不可达的来源全部保留在清单里**（原则：源的重要性第一，可达性只描述当前
+  环境健康状态，不构成增删依据）：BBC / Guardian / Al Jazeera 在 app + full，DW / NYT 在 full。
+  运行期由 partial 逐源跳过，并把 `failed` / `timeout` / `cancelled` 记进
+  `BuildOutput::source_statuses` 与 CLI 的 `sources=` 汇总行；
 - 它们没有夹具，也不参与离线回放测试；换到可达网络后按 §7.3 复测并回填 §2 的健康状态即可；
 - **被夹具覆盖并纳入离线自动测试**的只有人民网 RSS、阮一峰 Atom 与 GDELT GKG；
-  包括本轮新增的 10 个源在内，其余来源只有联网验收证据或来源审计记录，
-  没有夹具，不参与回放测试；
-- 本轮新增源**没有做联网复测**：2026-12-15 的沙箱没有可用的出网验收条件，
+  其余 40 个来源只有联网验收证据或来源审计记录，没有夹具，不参与回放测试；
+- M6.2 新增/恢复的源**没有做联网复测**：2026-12-15 的沙箱没有可用的出网验收条件，
   不能替代真机验收。启用前仍要跑 §7.3 的逐源联网验收，确认地址仍然有效。
 
-### 2.2 候选源与当前环境不可达的来源
+### 2.2 候选源、降级源与暂缓源
 
-**当前环境不可达但保留在清单内（M6.1，2026-12-15）**：
+**M6.1 → M6.2 按重要性降级（与网络可达性无关，2026-12-15）**：
 
-| 来源 | 地址 | 当前环境健康状态（2026-12-12） | 处置 |
+| 来源 | 地址 | 降级原因 |
+|---|---|---|
+| The Local Germany | `https://www.thelocal.de/feeds/rss.php` | 英文版面向在德外籍读者，国际议题的独立信源价值低于本轮入选的 22 个 full 专用源 |
+| Global News (Canada) | `https://globalnews.ca/world/feed/` | 加拿大区域新闻为主，国际覆盖可由 CBC World（已在 app 20）承担 |
+| Japan Today | `https://japantoday.com/feed/atom` | 聚合/转载比例高，日本视角由 The Japan Times 覆盖 |
+
+**M6.2 暂缓（等 `Lang` 扩展，当前不启用）**：
+
+| 来源 | 地址 | 语言 | 暂缓原因 |
 |---|---|---|---|
-| BBC World | `https://feeds.bbci.co.uk/news/world/rss.xml` | **FAIL**：直连超时，10 秒内无 HTTP 状态 | 保留在 `full`；运行期 partial 跳过并记录；M6.2 并发后加入 app（8→11） |
+| Le Monde | `https://www.lemonde.fr/rss/une.xml` | fr | `Lang` 只有 `Zh` / `En` / `Unknown`，法语会被标成英文并走英文词干 |
+| tagesschau | `https://www.tagesschau.de/index~rss2.xml` | de | 同上（德语） |
+| El País | `https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada` | es | 同上（西语） |
+
+**当前环境不可达但保留在清单内（2026-12-12 实测）**：
+
+| 来源 | 地址 | 健康状态 | 处置 |
+|---|---|---|---|
+| BBC World | `https://feeds.bbci.co.uk/news/world/rss.xml` | **FAIL**：直连超时，10 秒内无 HTTP 状态 | 保留在 app + full；运行期 partial 跳过并记录 |
 | Guardian World | `https://www.theguardian.com/world/rss` | **FAIL**：直连超时 | 同上 |
 | Al Jazeera | `https://www.aljazeera.com/xml/rss/all.xml` | **FAIL**：直连超时 | 同上 |
+| DW World | `https://rss.dw.com/rdf/rss-en-world` | **FAIL**：直连超时 | 保留在 app + full；运行期 partial 跳过并记录 |
+| NYT World | `https://rss.nytimes.com/services/xml/rss/nyt/World.xml` | **FAIL**：直连超时 | 保留在 full；运行期 partial 跳过并记录 |
 
 **其他已实测但未纳入的候选**（同一测量条件，**不在** `sources.example.json` 里）：
 
 | 候选 | 地址 | 结果 | 未纳入原因 |
 |---|---|---|---|
-| NYT World | `https://rss.nytimes.com/services/xml/rss/nyt/World.xml` | **FAIL**：直连超时 | 不可达 |
-| CNN World | `https://rss.cnn.com/rss/edition_world.rss` | **FAIL**：TLS 握手失败（`SSL connection could not be established`） | 不可达 |
-| DW World | `https://rss.dw.com/rdf/rss-en-world` | **FAIL**：直连超时 | 不可达 |
+| CNN World | `https://rss.cnn.com/rss/edition_world.rss` | **FAIL**：TLS 握手失败（`SSL connection could not be established`） | 当前环境不可达；若后续要纳入，按重要性判断而不是可达性 |
 | AP News | `https://apnews.com/hub/ap-top-news` | **FAIL**：HTTP 403 | 不是 RSS，且拒绝脚本 UA |
 | Reuters | `https://www.reutersagency.com/feed/?best-topics=world&post_type=best` | **FAIL**：HTTP 404 | Reuters 公开 RSS 已下线 |
 | 中国日报 | `https://www.chinadaily.com.cn/rss/world_rss.xml` | **FAIL**：HTTP 404 | 地址已失效 |
 | 环球网 | `https://world.huanqiu.com/rss` | **FAIL**：HTTP 404 | 地址已失效 |
 | 新华网 RSS 首页 | `https://www.news.cn/rss/` | **FAIL**：HTTP 403 | 目录页，非订阅源 |
-| 新华网时政 | `https://www.xinhuanet.com/politics/news_politics.xml` | **PASS**：HTTP 200，300 条 | 与 `xinhua.world` 同机构，避免同一媒体重复计入「独立来源」 |
 | 新浪新闻 | `https://rss.sina.com.cn/news/world/focus15.xml` | **PASS**：HTTP 200，15 条 | 门户聚合源，转载与标题党比例高，独立来源信号弱 |
-| CGTN | `https://www.cgtn.com/subscribe/rss/section/world.xml` | **PASS**：HTTP 200，50 条 | 国内对外传播源已由 `xinhua.world` 覆盖，暂不重复纳入 |
 | 联合早报 | `https://www.zaobao.com.sg/rss/realtime/world` | **PASS**：HTTP 200，342 KB | 未确认其全部正文免费，暂不纳入以免引入付费墙链接 |
 
 ### 2.3 合规要点
 
 1. 全部来源均为**公开、未登录、无付费墙**的订阅地址或开放数据导出；不绕过任何反爬、
-   登录、付费或版权限制。
+   登录、付费或版权限制。部分来源（FT / WSJ / Economist / Nature / Science 等）的
+   **正文**付费，但 RSS 本身公开；Pinfall 只取元数据（标题、链接、时间），不抓正文。
 2. 每个请求携带明确身份 `User-Agent`（配置项 `user_agent`），不伪装浏览器。
-3. 限速：完整清单 `per_domain_qps=0.5` / `global_qps=2.0`；桌面 `app` 预设为
-   `1.0` / `4.0`（8 个源、5 秒超时，必须压在 45 秒预算内）。两者都远低于人工浏览的压力。
+3. 限速与并发：完整清单 `per_domain_qps=0.5` / `global_qps=2.0`、8 路并发、10 秒超时；
+   桌面 `app` 预设为 `1.0` / `4.0`、4 路并发、5 秒超时（20 个源，必须压在 45 秒预算内）。
+   两者都远低于人工浏览的压力。
 4. 只保存**元数据**（标题、摘要、链接、时间），不抓取正文，不做转载与再分发。
 5. GDELT 数据按其公开说明使用。运行时完整响应只在内存中解析，不自动写入 `data/cache/`；
    该目录只用于开发期地图/地名预处理及人工录制夹具，不是便携包的采集缓存。
@@ -163,10 +217,16 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 | `user_agent` | string | 必填 | 非空；写入每个请求的 `User-Agent` |
 | `timeout_secs` | u64 | `30` | 单次请求整体超时 |
 | `retry_once` | bool | `true` | 瞬时失败（超时、连接中断、429、5xx）是否重试一次 |
+| `concurrency` | usize | `1` | 采集并发路数；`1` = 严格串行，`0` 直接拒绝。app 4、full 8 |
+| `deadline_secs` | u64 | `0` | 采集全局截止（秒），`0` = 不设截止；不能小于 `timeout_secs`。app 45、full 600 |
 | `rate_limit.per_domain_qps` | f64 | `0.5` | 每域名令牌桶速率 |
 | `rate_limit.global_qps` | f64 | `2.0` | 全局令牌桶速率 |
 | `limits.max_items_per_source` | usize | `200` | 每个来源最多保留条数 |
 | `sources[]` | array | 必填 | 非空；`id` 唯一且为小写 slug，地址必须是带主机名的绝对 HTTPS URL |
+
+`concurrency` 与 `deadline_secs` 放在配置里而不是写死在界面或代码中：桌面预设 4 路 / 45 秒、
+完整预设 8 路 / 600 秒，两者的差别完全由配置文件表达，CLI 只按值装配
+（`live::pipeline` → `Pipeline::with_concurrency` / `with_collect_deadline`）。
 
 真实传输设置 `ureq.https_only(true)`，因此请求和重定向都不能降级到明文 HTTP。GDELT
 官方 `lastupdate.txt` 仍可能列出同主机 `http://` ZIP；解析器只对同主机条目显式升级为
@@ -301,11 +361,18 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 为什么标题指纹不跨来源：同一条通稿被多家媒体转载，本身就说明事件在扩散，
 而契约层 `HeatCell.independent_sources` 需要的正是「独立来源数」。跨来源合并会抹掉这个信号。
 
-### 6.2 限速
+### 6.2 限速与并发
 
 - 令牌桶容量为 1（允许一次突发），按 `per_domain_qps` 与 `global_qps` 匀速放行，
-  取两者等待时间的最大值；
-- 桶的状态更新只依赖调用方传入的时刻，便于单元测试精确验证；
+  取两者中较晚的时刻；
+- **取号式计划时间**：桶只保存「下一次可用时刻」，取号把该时刻后移一个间隔并返回。
+  同一时刻的并发取号必然落在互不重叠的时刻，不会因为按剩余令牌回写而撞号；
+- **锁内只取号，锁外等待**：`ThrottledTransport` 在锁内推进计划时间后立即释放锁，
+  再 `sleep` 到自己的号。若持锁 sleep，其他线程连号都拿不到，并发会被重新压回串行
+  （可执行断言见 `throttled_transport_does_not_hold_the_lock_while_waiting`）；
+- 采集并发由 `concurrency` 控制：工作线程共享一个来源游标，结果按来源下标回传，
+  聚合顺序始终等于配置顺序；`deadline_secs` 到点后停止收集，未回传的来源记
+  `TimedOut`、未启动的记 `Cancelled`，已完成的来源照常参与构建；
 - 重试：`retry_once = true` 时，仅对超时、连接中断、`429`、`5xx` 重试**一次**，
   退避 500ms，之后仍失败则返回原始错误（`Http` / `HttpStatus`）。
 
@@ -320,7 +387,8 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 | `rss/people-world.xml` | `https://www.people.com.cn/rss/world.xml` | 保留 `<channel>` 头与前 4 条 `<item>`，仍是合法 RSS |
 | `atom/ruanyifeng-atom.xml` | `https://www.ruanyifeng.com/blog/atom.xml` | 保留全部 3 条 `<entry>` |
 | `gdelt/20261211090000.gkg.csv` | GDELT `20261211090000.gkg.csv.zip` | 解压后取前 6 条记录，制表符与 27 列原样 |
-| `sources.example.json` | — | 默认可用的公开源清单 |
+| `sources.example.json` | — | 默认可用的公开源清单（43 源） |
+| `sources.app.json` | — | 桌面快速子集（20 源，app ⊂ full） |
 
 裁剪只为控制仓库体积，字段与编码未做任何改写（UTF-8、无 BOM、LF 换行）。
 人工录制时的原始完整响应只落在 `data/cache/`（已 `.gitignore`），不提交；正常 `--live`
@@ -349,11 +417,20 @@ cargo test -p pinfall-ingest --locked
 - `example_sources_are_documented_in_source_matrix`：每个源的 id 与地址都出现在本文 §2 的来源矩阵里，
   防止配置与文档漂移；
 - `reachable_cn_config_is_a_subset_of_example_sources`：`sources.reachable-cn.json` 是内置清单的子集；
-- `app_config_is_a_fast_rss_only_subset`：`sources.app.json` 是完整清单的子集，只含 8 个 RSS、
-  `timeout_secs = 5` 且 `retry_once = false`；
-- `source_inventory_matches_the_m6_1_decision`：完整清单恰好是本轮冻结的 20 个 id
-  （8 个桌面源 + 8 个 full 专用源 + BBC / Guardian / Al Jazeera + GDELT），
-  并断言这三个不可达来源仍在清单内。
+- `app_config_is_a_fast_rss_only_subset`：`sources.app.json` 只含 20 个 RSS，
+  `timeout_secs = 5`、`concurrency = 4`、`deadline_secs = 45` 且 `retry_once = false`，
+  并且每个 id 都在完整清单里（app ⊂ full）；
+- `source_inventory_matches_the_m6_2_decision`：完整清单恰好是本轮冻结的 43 个 id
+  （20 个桌面源 + 22 个 full 专用源 + GDELT），并断言：
+  app 是 full 子集、`thelocal.de` / `globalnews.world` / `japantoday.all` 已降级、
+  `lemonde.world` / `tagesschau.de` / `elpais.world` 未启用、
+  `timeout_secs = 10` / `concurrency = 8` / `deadline_secs = 600`。
+
+并发与截止的行为断言在 `crates/pinfall-pipeline/tests/pipeline.rs`：
+`concurrency_keeps_source_order_and_counts`、`global_deadline_keeps_completed_sources_and_marks_the_rest`、
+`deadline_without_any_completed_source_is_an_error`、`partial_all_failures_still_error`，
+以及 `pinfall-ingest` 的 `concurrent_reservations_never_collide` /
+`throttled_transport_does_not_hold_the_lock_while_waiting`。
 
 回放缺路由是硬错误（`IngestError::MissingReplay`），不会自动回落到真实网络。
 
@@ -452,21 +529,29 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
    因此 GKG 的可用条数天然小于文件记录数。
 4. **GDELT 无摘要**：`NormalizedDocument.summary` 恒为 `None`，下游必须容忍。
 5. **只有日期的 `pubDate`**：归一为当日 `00:00:00Z`（来源日期，非采集时间）。
-6. **不是主要来源全覆盖**：内置 20 个源（19 RSS + GDELT）里，BBC / Guardian / Al Jazeera
-   在当前环境不可达但**保留在清单内**（partial 跳过并记录健康状态，见 §2.1/§2.2）；
-   Reuters 公开 RSS 已下线，AP 无公开 RSS，NYT / CNN / DW 同样不可达；M6.1 新增的 10 个源
-   在本轮沙箱**未复测**，只有来源审计记录。覆盖证据逐条记在 §2，缺口记在 §2.2，
-   不要用「内置多个源」推导成「主流媒体齐全」。
-7. **可达性有期限**：§2 的可达性列是 2026-12-12 的单次实测（新增源为 2026-12-15 来源审计
+6. **不是主要来源全覆盖**：内置 43 个源（42 RSS + GDELT）里，BBC / Guardian / Al Jazeera /
+   DW / NYT 在当前环境不可达但**保留在清单内**（partial 跳过并记录状态，见 §2.1/§2.2）；
+   Reuters 公开 RSS 已下线，AP 无公开 RSS；29 个源在本轮沙箱**未复测**，只有来源审计记录。
+   覆盖证据逐条记在 §2，缺口记在 §2.2，不要用「内置多个源」推导成「主流媒体齐全」。
+7. **可达性有期限**：§2 的可达性列是 2026-12-12 的单次实测（其余为 2026-12-15 来源审计
    判定，标注「未复测」），媒体会改地址、会封 UA。
    维护方式：跑 §7.3 的逐源联网验收，把新的 id/URL/PASS-FAIL/HTTP 状态回写到 §2。
-8. **完整清单统一 5 秒超时对 GDELT 偏紧（M6.1 已知取舍）**：`timeout_secs` 是整份配置的
-   单一值，完整的 15 分钟 GKG zip 通常比 RSS 大得多；慢网络下 5 秒可能先超时再重试（本轮
-   `retry_once=false`，所以直接失败）。按源分档超时需要配置 schema 扩展，留到 M6.2 评估；
-   桌面 `app` 预设不受影响（它不含 GDELT）。
-9. **桌面 45 秒预算是整段子进程**：2026-12-15 在 Linux（Rust 1.99.1，`pinfall-cli build
-   --window day --live`）上用 TEST-NET-1（`192.0.2.0/24`）不可路由地址模拟「每个源都超时」：
-   8 源实测 **40.18 秒**（网络最坏情况），余量约 4.8 秒给锚定/关键词/热度/落库；
-   11 源实测 **55.20 秒**，超过 45 秒预算，会被 app 取消并走刷新失败路径——这正是 M6.2
-   必须先做并发、再扩 app 的原因。该测量只覆盖「连接超时」这一种失败形态，不含真实 DNS、
-   TLS 协商、媒体站慢响应与大体量 GDELT zip，仍不能替代真机网络压测。
+8. **超时是按预设而非按源分档**：`timeout_secs` 是整份配置的单一值。M6.2 把 full 从 5 秒
+   抬到 10 秒（GDELT 的 15 分钟 zip 比 RSS 大得多），app 仍是 5 秒。按源分档超时需要 schema
+   扩展，未做；当前用 `deadline_secs` 兜底整轮时间。
+9. **桌面 45 秒预算是整段子进程，且与采集层截止重合**：`pinfall-app` 的 `refresh::BUDGET`
+   是 45 秒，子进程由父进程 kill；采集层 `deadline_secs=45` 也从采集开始计时。两者
+   完全重合意味着「采集层截止 → 构建 partial → 落库」的实际窗口只剩毫秒级，父进程的
+   kill 通常先到。**当前生效的是父进程 kill**；要让 partial 真正落库，需要把
+   `deadline_secs` 调到 40 秒左右或把父预算抬到 60 秒，属于 M6.3 的取舍，本轮按任务
+   规定写 45 秒，不擅自改。
+10. **app 还没有「N/M 源可用」**：每源状态已经在 `BuildOutput::source_statuses` 里，CLI 也会
+    打印 `sources=... ok=... failed=... timeout=... cancelled=...`；但桌面壳只读库里的快照，
+    不解析子进程 stdout，本轮**没有**在界面上显示可用源数，明确留到 M6.3（需要把汇总写进
+    库或状态文件），不伪造。
+11. **并发与截止的实测只有 mock/不可路由地址**：2026-12-15 在 Linux（Rust 1.99.1，
+    `pinfall-cli build --window day --live --sources <TEST-NET 版配置>`）上把全部来源换成
+    `192.0.2.0/24` 不可路由地址（每次请求约 5 秒后 EOF，不是完整的 10 秒超时）：
+    app 版 20 源 / 4 路 **25.92 秒**、full 版 43 源 / 8 路 **31.18 秒**，两次都因全部来源
+    失败而以退出码 1 结束（符合「一个都没完成必须报错」）。真实网络下的 DNS、TLS、媒体站
+    慢响应与 20MB 级 GDELT zip 不在此测量范围内，仍需真机压测。

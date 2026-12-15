@@ -153,9 +153,11 @@ fn app_config_is_a_fast_rss_only_subset() {
     assert!(!config.retry_once, "桌面默认不应重试不可达来源");
     assert_eq!(
         config.timeout_secs, 5,
-        "8 个源 × 5 秒 + 全局排队必须压在 45 秒刷新预算内"
+        "20 个源 × 5 秒、4 路并发必须压在 45 秒刷新预算内"
     );
-    assert_eq!(config.enabled_sources().count(), 8, "桌面默认覆盖 8 个源");
+    assert_eq!(config.concurrency, 4, "桌面预设 4 路并发");
+    assert_eq!(config.deadline_secs, 45, "桌面预设 45 秒全局截止");
+    assert_eq!(config.enabled_sources().count(), 20, "桌面默认覆盖 20 个源");
     for source in &config.sources {
         assert!(
             matches!(source, SourceConfig::Rss { .. }),
@@ -169,16 +171,16 @@ fn app_config_is_a_fast_rss_only_subset() {
     }
 }
 
-/// M6.1 冻结的完整清单：8 个桌面 RSS + 8 个完整清单专用 RSS + 3 个当前环境不可达的
-/// 重要来源 + GDELT GKG，共 20 个。
+/// M6.2 冻结的完整清单：20 个桌面 RSS + 22 个完整清单专用 RSS + GDELT GKG，共 43 个。
 ///
 /// 这个集合是显式决策，不是「配置里碰巧有什么」：删源、加源都必须同时改这里与
-/// `docs/sources.md` §2，避免配置与文档各说各话。
-///
-/// 可达性不是存在性依据：BBC / Guardian / Al Jazeera 是重要来源，必须留在清单里；
-/// 当前环境拿不到只影响运行期健康状态（partial 跳过并记录），不构成移除理由。
+/// `docs/sources.md` §2。三条硬约束：
+/// 1. app 预设必须是 full 的子集（桌面能抓到的，完整清单一定能抓到）；
+/// 2. 可达性不是存在性依据：当前环境不可达的来源留在清单里，运行期按 partial 跳过
+///    并记录健康状态；
+/// 3. 法语/德语/西语来源在 `Lang` 扩展前不启用，也不许写 `lang_hint=en` 糊过去。
 #[test]
-fn source_inventory_matches_the_m6_1_decision() {
+fn source_inventory_matches_the_m6_2_decision() {
     let config = example_config();
     let ids = config
         .sources
@@ -187,44 +189,94 @@ fn source_inventory_matches_the_m6_1_decision() {
         .collect::<BTreeSet<_>>();
 
     let expected: BTreeSet<&str> = [
-        // 桌面 app 预设的 8 个 RSS
+        // 桌面 app 预设的 20 个 RSS（也是 full 的前 20 个）
+        "bbc.world",
+        "guardian.world",
+        "npr.world",
+        "aljazeera.all",
+        "france24.world",
+        "dw.world",
+        "rfi.en",
+        "cbc.world",
+        "sbs.news",
+        "unnews.all",
+        "cna.asia",
+        "yonhap.en",
+        "thehindu.world",
         "people.world",
         "chinanews.scroll",
         "xinhua.world",
-        "npr.world",
-        "france24.world",
-        "unnews.all",
-        "yonhap.en",
-        "sbs.news",
-        // 只在完整清单里使用的 8 个 RSS
-        "thenational.all",
-        "africanews.all",
-        "globalnews.world",
-        "euobserver.all",
-        "japantoday.all",
-        "arstechnica.all",
+        "cgtn.world",
+        "thenational.ae",
+        "africanews",
+        "arstechnica",
+        // 只在完整清单里使用的 22 个 RSS
+        "xinhua.zh",
+        "globaltimes.world",
+        "euronews.world",
+        "politico.eu",
+        "euobserver.world",
+        "japantimes",
+        "focustaiwan",
+        "straitstimes",
+        "scmp.world",
+        "nyt.world",
+        "wsj.world",
+        "ft.world",
+        "economist.intl",
+        "mee.world",
+        "theverge",
+        "wired",
+        "technologyreview",
+        "ieee.spectrum",
+        "science",
+        "nature",
+        "stat",
         "who.news",
-        "thelocal.de",
-        // 当前环境不可达但必须保留的重要来源（运行期 partial 跳过，不进 app）
-        "bbc.world",
-        "guardian.world",
-        "aljazeera.all",
         // 开放数据
         "gdelt.gkg",
     ]
     .into_iter()
     .collect();
-    assert_eq!(ids, expected, "完整清单与 M6.1 冻结的 20 个源不一致");
+    assert_eq!(ids, expected, "完整清单与 M6.2 冻结的 43 个源不一致");
 
-    for retained in ["bbc.world", "guardian.world", "aljazeera.all"] {
+    // 桌面预设必须是完整清单的子集。
+    let app = IngestConfig::load(fixture("sources.app.json")).expect("桌面配置合法");
+    for source in &app.sources {
         assert!(
-            ids.contains(retained),
-            "{retained} 是重要来源，不能因为当前环境不可达而移除"
+            ids.contains(source.id()),
+            "桌面源 {} 不在完整清单里：app 必须是 full 的子集",
+            source.id()
         );
     }
+
+    // 暂缓的非英语源不得偷偷启用，也不得用 lang_hint=en 冒充英语。
+    for deferred in ["lemonde.world", "tagesschau.de", "elpais.world"] {
+        assert!(
+            !ids.contains(deferred),
+            "{deferred} 需要 Lang 扩展后才能启用，当前不得进入清单"
+        );
+    }
+    // M6.1 的三条来源按重要性重排降级，不是网络原因。
+    for demoted in ["thelocal.de", "globalnews.world", "japantoday.all"] {
+        assert!(
+            !ids.contains(demoted),
+            "{demoted} 已在 M6.2 按重要性降级，不再进入 full"
+        );
+    }
+
     assert_eq!(config.timeout_secs, 10);
     assert!(!config.retry_once);
     assert_eq!(config.concurrency, 8);
+    assert_eq!(config.deadline_secs, 600);
+    assert_eq!(
+        config
+            .enabled_sources()
+            .filter(|source| matches!(source, SourceConfig::GdeltGkg { .. }))
+            .count(),
+        1,
+        "完整清单只保留一个 GDELT 源"
+    );
 }
 
 #[test]

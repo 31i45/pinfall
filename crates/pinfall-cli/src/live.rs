@@ -19,9 +19,10 @@ use crate::{CliError, SourcePreset};
 /// 完整采集配置：编译期内嵌，与 S1 文档一致的全量示例。
 const DEFAULT_SOURCES: &str = include_str!("../../../fixtures/ingest/sources.example.json");
 
-/// 桌面默认采集配置：只用可达 RSS，5 秒超时且不重试，避免启动被 GDELT 全天批次拖住。
+/// 桌面默认采集配置：20 个可达 RSS，4 路并发、5 秒超时且不重试，避免启动被 GDELT 全天批次拖住。
 ///
-/// 8 个源 × 5 秒 + 全局 4 QPS 排队（7 × 250ms）≈ 42 秒，必须压在桌面 45 秒刷新预算内。
+/// 预算：20 个源 / 4 路 = 5 批，每批最多 5 秒，加上全局 4 QPS 排队（19 × 250ms），
+/// 最坏约 30 秒，仍压在桌面 45 秒刷新预算内；采集层另有 45 秒全局截止兜底。
 const APP_SOURCES: &str = include_str!("../../../fixtures/ingest/sources.app.json");
 
 /// 从采集配置装配一条完整的线上流水线。
@@ -56,7 +57,7 @@ pub fn pipeline(sources: Option<&Path>, preset: SourcePreset) -> Result<Pipeline
         pipeline = pipeline.with_shared_source(source.clone());
     }
     // M6.1：完整清单与桌面清单都允许单源失败，避免一个不可达来源整批中止；
-    // 全部来源都失败时 `collect_with` 仍返回第一个错误，不会静默产出空快照。
+    // 全部来源都失败时 `collect_details` 仍返回第一个错误，不会静默产出空快照。
     pipeline = pipeline.with_partial_sources(true);
     Ok(pipeline)
 }
@@ -103,7 +104,7 @@ mod tests {
         assert!(!config.retry_once, "桌面默认不应重试不可达来源");
         assert_eq!(
             config.timeout_secs, 5,
-            "8 个源 × 5 秒必须压在桌面 45 秒刷新预算内"
+            "20 个源 × 5 秒、4 路并发必须压在桌面 45 秒刷新预算内"
         );
         assert_eq!(config.concurrency, 4, "桌面预设 4 路并发");
         assert_eq!(config.deadline_secs, 45, "桌面预设 45 秒全局截止");
@@ -113,7 +114,7 @@ mod tests {
                 .all(|source| matches!(source, pinfall_ingest::SourceConfig::Rss { .. })),
             "桌面默认只使用 RSS，避免 GDELT 全天批次拖慢启动"
         );
-        assert_eq!(config.enabled_sources().count(), 8, "桌面默认覆盖 8 个源");
+        assert_eq!(config.enabled_sources().count(), 20, "桌面默认覆盖 20 个源");
         let ids = config
             .enabled_sources()
             .map(|source| source.id())
@@ -121,20 +122,32 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "bbc.world",
+                "guardian.world",
+                "npr.world",
+                "aljazeera.all",
+                "france24.world",
+                "dw.world",
+                "rfi.en",
+                "cbc.world",
+                "sbs.news",
+                "unnews.all",
+                "cna.asia",
+                "yonhap.en",
+                "thehindu.world",
                 "people.world",
                 "chinanews.scroll",
                 "xinhua.world",
-                "npr.world",
-                "france24.world",
-                "unnews.all",
-                "yonhap.en",
-                "sbs.news",
+                "cgtn.world",
+                "thenational.ae",
+                "africanews",
+                "arstechnica",
             ]
         );
     }
 
     #[test]
-    fn embedded_full_sources_keep_important_unreachable_feeds_and_gdelt() {
+    fn embedded_full_sources_cover_43_feeds_and_keep_gdelt() {
         let config = IngestConfig::from_json(DEFAULT_SOURCES).expect("内嵌完整采集配置必须可解析");
         assert!(!config.retry_once, "完整清单也不重试");
         assert_eq!(config.timeout_secs, 10, "完整清单用 10 秒超时");
@@ -142,30 +155,67 @@ mod tests {
         assert_eq!(config.deadline_secs, 600, "完整清单给 GDELT 留足 10 分钟");
         assert_eq!(
             config.enabled_sources().count(),
-            20,
-            "完整清单共 20 个源（19 RSS + GDELT）"
+            43,
+            "完整清单共 43 个源（42 RSS + GDELT）"
         );
         let ids = config
             .enabled_sources()
             .map(|source| source.id())
             .collect::<Vec<_>>();
-        for retained in ["bbc.world", "guardian.world", "aljazeera.all"] {
+
+        // app 必须是 full 的子集：桌面能抓到的来源，完整清单不能缺。
+        let app = IngestConfig::from_json(APP_SOURCES).expect("内嵌桌面配置必须可解析");
+        for source in app.enabled_sources() {
             assert!(
-                ids.contains(&retained),
-                "{retained} 是重要来源，当前环境不可达不能作为移除理由"
+                ids.contains(&source.id()),
+                "桌面源 {} 不在完整清单里：app 必须是 full 的子集",
+                source.id()
+            );
+        }
+
+        for important in ["bbc.world", "guardian.world", "aljazeera.all"] {
+            assert!(
+                ids.contains(&important),
+                "{important} 是重要来源，当前环境不可达不能作为移除理由"
             );
         }
         for added in [
-            "thenational.all",
-            "africanews.all",
-            "globalnews.world",
-            "euobserver.all",
-            "japantoday.all",
-            "arstechnica.all",
+            "xinhua.zh",
+            "globaltimes.world",
+            "euronews.world",
+            "politico.eu",
+            "euobserver.world",
+            "japantimes",
+            "focustaiwan",
+            "straitstimes",
+            "scmp.world",
+            "nyt.world",
+            "wsj.world",
+            "ft.world",
+            "economist.intl",
+            "mee.world",
+            "theverge",
+            "wired",
+            "technologyreview",
+            "ieee.spectrum",
+            "science",
+            "nature",
+            "stat",
             "who.news",
-            "thelocal.de",
         ] {
-            assert!(ids.contains(&added), "完整清单缺少本轮新增来源 {added}");
+            assert!(ids.contains(&added), "完整清单缺少 M6.2 新增来源 {added}");
+        }
+        for dropped in ["thelocal.de", "globalnews.world", "japantoday.all"] {
+            assert!(
+                !ids.contains(&dropped),
+                "{dropped} 已按重要性降级，不再进入完整清单"
+            );
+        }
+        for deferred in ["lemonde.world", "tagesschau.de", "elpais.world"] {
+            assert!(
+                !ids.contains(&deferred),
+                "{deferred} 要等 Lang 扩展，当前不得启用"
+            );
         }
         assert!(ids.contains(&"gdelt.gkg"), "完整清单必须保留 GDELT GKG");
         assert_eq!(

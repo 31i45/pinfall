@@ -15,6 +15,84 @@
   "sources": [
     {
       "kind": "rss",
+      "id": "bbc.world",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "guardian.world",
+      "url": "https://www.theguardian.com/world/rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "npr.world",
+      "url": "https://feeds.npr.org/1004/rss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "aljazeera.all",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "france24.world",
+      "url": "https://www.france24.com/en/rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "dw.world",
+      "url": "https://rss.dw.com/rdf/rss-en-world",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "rfi.en",
+      "url": "https://www.rfi.fr/en/rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "cbc.world",
+      "url": "https://www.cbc.ca/webfeed/rss/rss-world",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "sbs.news",
+      "url": "https://www.sbs.com.au/news/feed",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "unnews.all",
+      "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "cna.asia",
+      "url": "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "yonhap.en",
+      "url": "https://en.yna.co.kr/RSS/news.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "thehindu.world",
+      "url": "https://www.thehindu.com/news/international/feeder/default.rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
       "id": "people.world",
       "url": "https://www.people.com.cn/rss/world.xml",
       "lang_hint": "zh"
@@ -33,32 +111,26 @@
     },
     {
       "kind": "rss",
-      "id": "npr.world",
-      "url": "https://feeds.npr.org/1004/rss.xml",
+      "id": "cgtn.world",
+      "url": "https://www.cgtn.com/subscribe/rss/section/world.xml",
       "lang_hint": "en"
     },
     {
       "kind": "rss",
-      "id": "france24.world",
-      "url": "https://www.france24.com/en/rss",
+      "id": "thenational.ae",
+      "url": "https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml",
       "lang_hint": "en"
     },
     {
       "kind": "rss",
-      "id": "unnews.all",
-      "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+      "id": "africanews",
+      "url": "https://www.africanews.com/feed/rss",
       "lang_hint": "en"
     },
     {
       "kind": "rss",
-      "id": "yonhap.en",
-      "url": "https://en.yna.co.kr/RSS/news.xml",
-      "lang_hint": "en"
-    },
-    {
-      "kind": "rss",
-      "id": "sbs.news",
-      "url": "https://www.sbs.com.au/news/feed",
+      "id": "arstechnica",
+      "url": "https://feeds.arstechnica.com/arstechnica/index",
       "lang_hint": "en"
     }
   ]

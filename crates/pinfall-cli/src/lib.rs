@@ -127,10 +127,10 @@ pub enum Command {
 /// `--live` 的采集清单预设。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum SourcePreset {
-    /// 完整内置清单：19 个 RSS + GDELT GKG（共 20 个），5 秒超时、不重试、单源失败不中止；
-    /// 按日窗口会下载当天全部批次，串行耗时会超过桌面 45 秒预算（并发见 M6.2）。
+    /// 完整内置清单：42 个 RSS + GDELT GKG（共 43 个），10 秒超时、8 路并发、
+    /// `deadline_secs=600`、不重试、单源失败不中止；按日窗口会下载当天全部批次。
     Full,
-    /// 桌面默认：8 个可达 RSS，5 秒超时、不重试、不含 GDELT，压在 45 秒刷新预算内。
+    /// 桌面默认：20 个 RSS，5 秒超时、4 路并发、45 秒全局截止、不重试、不含 GDELT。
     App,
 }
 
@@ -505,10 +505,18 @@ fn run_build(db: &Path, args: BuildArgs) -> Result<(), CliError> {
 /// partial 语义下快照仍会产出，因此这条汇总就是判断本次数据到底有多可信的唯一
 /// 可见证据；失败来源逐条列出，不做静默截断。
 fn print_source_summary(statuses: &[pinfall_pipeline::SourceStatus]) {
+    let summary = format_source_summary(statuses);
+    if !summary.is_empty() {
+        print!("{summary}");
+    }
+}
+
+/// 把每源状态渲染成可断言的文本（`print_source_summary` 只负责输出）。
+fn format_source_summary(statuses: &[pinfall_pipeline::SourceStatus]) -> String {
     use pinfall_pipeline::SourceOutcome;
 
     if statuses.is_empty() {
-        return;
+        return String::new();
     }
     let mut ok = 0usize;
     let mut failed = 0usize;
@@ -522,24 +530,28 @@ fn print_source_summary(statuses: &[pinfall_pipeline::SourceStatus]) {
             SourceOutcome::Cancelled => cancelled += 1,
         }
     }
-    println!(
-        "sources={} ok={ok} failed={failed} timeout={timed_out} cancelled={cancelled}",
+    let mut out = format!(
+        "sources={} ok={ok} failed={failed} timeout={timed_out} cancelled={cancelled}\n",
         statuses.len()
     );
     for status in statuses {
         match &status.outcome {
             SourceOutcome::Succeeded { .. } => {}
             SourceOutcome::Failed { error } => {
-                println!("  source={} status=failed detail={error}", status.source)
+                out.push_str(&format!(
+                    "  source={} status=failed detail={error}\n",
+                    status.source
+                ));
             }
             SourceOutcome::TimedOut => {
-                println!("  source={} status=timeout", status.source)
+                out.push_str(&format!("  source={} status=timeout\n", status.source));
             }
             SourceOutcome::Cancelled => {
-                println!("  source={} status=cancelled", status.source)
+                out.push_str(&format!("  source={} status=cancelled\n", status.source));
             }
         }
     }
+    out
 }
 
 /// 线上模式的窗口：只构建已闭合窗口。
@@ -1021,5 +1033,48 @@ mod dispatch_tests {
         );
         // 没有 argv[0] 时给 clap 一个稳定的程序名，而不是 panic。
         assert_eq!(cli_args_from_process(Vec::new()).len(), 1);
+    }
+
+    #[test]
+    fn source_summary_reports_every_non_successful_source() {
+        use pinfall_pipeline::{SourceOutcome, SourceStatus};
+        use pinfall_types::SourceId;
+
+        let statuses = vec![
+            SourceStatus {
+                source: SourceId::new("a.feed").expect("合法来源"),
+                outcome: SourceOutcome::Succeeded { items: 12 },
+            },
+            SourceStatus {
+                source: SourceId::new("b.feed").expect("合法来源"),
+                outcome: SourceOutcome::Failed {
+                    error: "超时".to_owned(),
+                },
+            },
+            SourceStatus {
+                source: SourceId::new("c.feed").expect("合法来源"),
+                outcome: SourceOutcome::TimedOut,
+            },
+            SourceStatus {
+                source: SourceId::new("d.feed").expect("合法来源"),
+                outcome: SourceOutcome::Cancelled,
+            },
+        ];
+        let text = format_source_summary(&statuses);
+        assert!(
+            text.starts_with("sources=4 ok=1 failed=1 timeout=1 cancelled=1\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("source=b.feed status=failed detail=超时"),
+            "{text}"
+        );
+        assert!(text.contains("source=c.feed status=timeout"), "{text}");
+        assert!(text.contains("source=d.feed status=cancelled"), "{text}");
+        assert!(
+            !text.contains("source=a.feed"),
+            "成功来源不逐条刷屏：{text}"
+        );
+        assert_eq!(format_source_summary(&[]), "");
     }
 }
