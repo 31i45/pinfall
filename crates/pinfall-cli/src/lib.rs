@@ -496,7 +496,50 @@ fn run_build(db: &Path, args: BuildArgs) -> Result<(), CliError> {
         output.field.keywords.len(),
         snapshot.digest
     );
+    print_source_summary(&output.source_statuses);
     Ok(())
+}
+
+/// 采集汇总：一次性说清「多少源可用、多少失败/超时/取消」，并逐条列出非成功来源。
+///
+/// partial 语义下快照仍会产出，因此这条汇总就是判断本次数据到底有多可信的唯一
+/// 可见证据；失败来源逐条列出，不做静默截断。
+fn print_source_summary(statuses: &[pinfall_pipeline::SourceStatus]) {
+    use pinfall_pipeline::SourceOutcome;
+
+    if statuses.is_empty() {
+        return;
+    }
+    let mut ok = 0usize;
+    let mut failed = 0usize;
+    let mut timed_out = 0usize;
+    let mut cancelled = 0usize;
+    for status in statuses {
+        match status.outcome {
+            SourceOutcome::Succeeded { .. } => ok += 1,
+            SourceOutcome::Failed { .. } => failed += 1,
+            SourceOutcome::TimedOut => timed_out += 1,
+            SourceOutcome::Cancelled => cancelled += 1,
+        }
+    }
+    println!(
+        "sources={} ok={ok} failed={failed} timeout={timed_out} cancelled={cancelled}",
+        statuses.len()
+    );
+    for status in statuses {
+        match &status.outcome {
+            SourceOutcome::Succeeded { .. } => {}
+            SourceOutcome::Failed { error } => {
+                println!("  source={} status=failed detail={error}", status.source)
+            }
+            SourceOutcome::TimedOut => {
+                println!("  source={} status=timeout", status.source)
+            }
+            SourceOutcome::Cancelled => {
+                println!("  source={} status=cancelled", status.source)
+            }
+        }
+    }
 }
 
 /// 线上模式的窗口：只构建已闭合窗口。

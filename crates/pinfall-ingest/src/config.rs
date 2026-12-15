@@ -22,6 +22,16 @@ fn default_true() -> bool {
     true
 }
 
+/// 默认并发路数：1 表示严格串行（库的默认语义不变）。
+fn default_concurrency() -> usize {
+    1
+}
+
+/// 默认不设全局截止时间（0 = 无截止）。
+fn default_deadline_secs() -> u64 {
+    0
+}
+
 /// 限速配置。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RateLimitConfig {
@@ -123,6 +133,17 @@ pub struct IngestConfig {
     /// 瞬时失败是否重试一次。
     #[serde(default = "default_true")]
     pub retry_once: bool,
+    /// 采集并发路数：同时进行的来源抓取数，1 表示严格串行。
+    ///
+    /// 进配置而不是写死在界面里：桌面预设 4 路、完整预设 8 路，
+    /// 两者的差别由配置文件表达，代码只负责按值执行。
+    #[serde(default = "default_concurrency")]
+    pub concurrency: usize,
+    /// 采集全局截止时间（秒），0 表示不设截止。
+    ///
+    /// 到点后未完成的来源按超时/取消记录，已完成的来源照常参与构建。
+    #[serde(default = "default_deadline_secs")]
+    pub deadline_secs: u64,
     /// 限速参数。
     #[serde(default)]
     pub rate_limit: RateLimitConfig,
@@ -172,6 +193,17 @@ impl IngestConfig {
         }
         if self.timeout_secs == 0 {
             return Err(IngestError::Config("timeout_secs 必须大于 0".to_owned()));
+        }
+        if self.concurrency == 0 {
+            return Err(IngestError::Config(
+                "concurrency 必须大于 0（1 表示严格串行）".to_owned(),
+            ));
+        }
+        if self.deadline_secs != 0 && self.deadline_secs < self.timeout_secs {
+            return Err(IngestError::Config(format!(
+                "deadline_secs（{}）不能小于 timeout_secs（{}），否则每个来源都必然被截断",
+                self.deadline_secs, self.timeout_secs
+            )));
         }
         for (name, value) in [
             ("rate_limit.per_domain_qps", self.rate_limit.per_domain_qps),
@@ -249,6 +281,33 @@ mod tests {
         assert!(config.retry_once);
         assert_eq!(config.limits.max_items_per_source, 200);
         assert_eq!(config.enabled_sources().count(), 1);
+        assert_eq!(config.concurrency, 1, "未声明并发度时必须是严格串行");
+        assert_eq!(config.deadline_secs, 0, "未声明截止时间时不能设截止");
+    }
+
+    #[test]
+    fn parses_concurrency_and_deadline() {
+        let raw = MINIMAL.replace(
+            "\"version\": 1",
+            "\"version\": 1,\n \"concurrency\": 4,\n \"deadline_secs\": 45",
+        );
+        let config = IngestConfig::from_json(&raw).expect("合法配置");
+        assert_eq!(config.concurrency, 4);
+        assert_eq!(config.deadline_secs, 45);
+    }
+
+    #[test]
+    fn rejects_zero_concurrency_and_deadline_shorter_than_timeout() {
+        let zero = MINIMAL.replace("\"version\": 1", "\"version\": 1,\n \"concurrency\": 0");
+        let err = IngestConfig::from_json(&zero).expect_err("并发度不能为 0");
+        assert!(err.to_string().contains("concurrency"), "{err}");
+
+        let short = MINIMAL.replace(
+            "\"version\": 1",
+            "\"version\": 1,\n \"timeout_secs\": 10,\n \"deadline_secs\": 5",
+        );
+        let err = IngestConfig::from_json(&short).expect_err("截止时间不能短于单源超时");
+        assert!(err.to_string().contains("deadline_secs"), "{err}");
     }
 
     #[test]

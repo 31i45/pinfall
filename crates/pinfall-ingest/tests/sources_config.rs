@@ -222,8 +222,9 @@ fn source_inventory_matches_the_m6_1_decision() {
             "{retained} 是重要来源，不能因为当前环境不可达而移除"
         );
     }
-    assert_eq!(config.timeout_secs, 5);
+    assert_eq!(config.timeout_secs, 10);
     assert!(!config.retry_once);
+    assert_eq!(config.concurrency, 8);
 }
 
 #[test]

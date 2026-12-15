@@ -906,3 +906,290 @@ fn empty_store_build_keeps_existing_semantics() {
         0
     );
 }
+
+/// M6.2 并发采集：带不同延迟的来源，抓取顺序打乱后结果仍必须按注入顺序聚合。
+struct DelayedSource {
+    id: SourceId,
+    delay: std::time::Duration,
+    urls: Vec<String>,
+}
+
+impl Source for DelayedSource {
+    fn id(&self) -> SourceId {
+        self.id.clone()
+    }
+
+    fn fetch(&self, since: DateTime<Utc>, limit: usize) -> pinfall_types::Result<Vec<RawItem>> {
+        std::thread::sleep(self.delay);
+        Ok(self
+            .urls
+            .iter()
+            .take(limit)
+            .map(|url| raw_item(&self.id, url, since + Duration::minutes(1)))
+            .collect())
+    }
+}
+
+fn delayed(id: &str, delay_ms: u64, url: &str) -> DelayedSource {
+    DelayedSource {
+        id: SourceId::new(id).expect("合法来源"),
+        delay: std::time::Duration::from_millis(delay_ms),
+        urls: vec![url.to_owned()],
+    }
+}
+
+/// 慢源：用来验证全局截止不会等它，只等已经完成的来源。
+struct SlowSource {
+    id: SourceId,
+    delay: std::time::Duration,
+}
+
+impl Source for SlowSource {
+    fn id(&self) -> SourceId {
+        self.id.clone()
+    }
+
+    fn fetch(&self, since: DateTime<Utc>, _limit: usize) -> pinfall_types::Result<Vec<RawItem>> {
+        std::thread::sleep(self.delay);
+        Ok(vec![raw_item(
+            &self.id,
+            "https://news.example/too-late",
+            since + Duration::minutes(1),
+        )])
+    }
+}
+
+#[test]
+fn concurrency_keeps_source_order_and_counts() {
+    let since = Utc
+        .with_ymd_and_hms(2026, 12, 11, 12, 0, 0)
+        .single()
+        .expect("固定时刻");
+
+    // 延迟递减：并发下完成顺序与注入顺序相反，正好检验聚合顺序。
+    let build = |concurrency: usize| {
+        Pipeline::new()
+            .with_source(delayed("a.feed", 120, "https://news.example/a"))
+            .with_source(delayed("b.feed", 90, "https://news.example/b"))
+            .with_source(delayed("c.feed", 60, "https://news.example/c"))
+            .with_source(delayed("d.feed", 30, "https://news.example/d"))
+            .with_concurrency(concurrency)
+    };
+
+    let serial = build(1).collect(since, 100).expect("串行采集");
+    let concurrent = build(4).collect(since, 100).expect("并发采集");
+
+    let urls = |items: &[RawItem]| {
+        items
+            .iter()
+            .map(|item| item.url.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        urls(&concurrent),
+        urls(&serial),
+        "并发只能改变抓取时刻，不能改变聚合顺序"
+    );
+    assert_eq!(
+        urls(&serial),
+        [
+            "https://news.example/a",
+            "https://news.example/b",
+            "https://news.example/c",
+            "https://news.example/d",
+        ],
+        "结果必须按注入顺序排列"
+    );
+}
+
+#[test]
+fn concurrency_preserves_per_source_status_and_limit() {
+    let since = Utc
+        .with_ymd_and_hms(2026, 12, 11, 12, 0, 0)
+        .single()
+        .expect("固定时刻");
+    let window = Window::new(
+        since,
+        since + Duration::hours(1),
+        pinfall_types::Granularity::Custom,
+    )
+    .expect("合法窗口");
+
+    let pipeline = Pipeline::new()
+        .with_source(delayed("a.feed", 10, "https://news.example/a"))
+        .with_source(FailingSource)
+        .with_source(delayed("c.feed", 10, "https://news.example/c"))
+        .with_concurrency(3)
+        .with_partial_sources(true);
+
+    let output = pipeline.collect_window_details(&window, 2).expect("采集");
+    assert_eq!(output.items.len(), 2, "limit 仍按聚合顺序截断");
+    assert_eq!(
+        output
+            .items
+            .iter()
+            .map(|item| item.url.as_str())
+            .collect::<Vec<_>>(),
+        ["https://news.example/a", "https://news.example/c"]
+    );
+    let statuses = output.statuses;
+    assert_eq!(statuses.len(), 3, "每个来源都要有一条状态");
+    assert_eq!(statuses[0].source.as_str(), "a.feed");
+    assert!(statuses[0].is_success());
+    assert!(matches!(
+        statuses[1].outcome,
+        pinfall_pipeline::SourceOutcome::Failed { .. }
+    ));
+    assert_eq!(statuses[2].source.as_str(), "c.feed");
+    assert!(statuses[2].is_success());
+}
+
+#[test]
+fn global_deadline_keeps_completed_sources_and_marks_the_rest() {
+    let since = Utc
+        .with_ymd_and_hms(2026, 12, 11, 12, 0, 0)
+        .single()
+        .expect("固定时刻");
+
+    let pipeline = Pipeline::new()
+        .with_source(delayed("fast.feed", 0, "https://news.example/fast"))
+        .with_source(SlowSource {
+            id: SourceId::new("slow.feed").expect("合法来源"),
+            delay: std::time::Duration::from_millis(800),
+        })
+        .with_concurrency(2)
+        .with_collect_deadline(Some(std::time::Duration::from_millis(150)));
+
+    let started = std::time::Instant::now();
+    let output = pipeline
+        .collect_details(100, move |source| source.fetch(since, 100))
+        .expect("截止后仍有已完成来源");
+    let elapsed = started.elapsed();
+
+    assert!(
+        elapsed < std::time::Duration::from_millis(600),
+        "截止时间到点必须立刻返回，实际 {elapsed:?}"
+    );
+    assert_eq!(
+        output
+            .items
+            .iter()
+            .map(|item| item.url.as_str())
+            .collect::<Vec<_>>(),
+        ["https://news.example/fast"],
+        "已完成的来源不能被静默丢掉"
+    );
+    assert!(output.statuses[0].is_success());
+    assert_eq!(
+        output.statuses[1].outcome,
+        pinfall_pipeline::SourceOutcome::TimedOut,
+        "未完成的来源必须记成超时"
+    );
+}
+
+#[test]
+fn deadline_without_any_completed_source_is_an_error() {
+    let since = Utc
+        .with_ymd_and_hms(2026, 12, 11, 12, 0, 0)
+        .single()
+        .expect("固定时刻");
+
+    let pipeline = Pipeline::new()
+        .with_source(SlowSource {
+            id: SourceId::new("slow.a").expect("合法来源"),
+            delay: std::time::Duration::from_millis(400),
+        })
+        .with_source(SlowSource {
+            id: SourceId::new("slow.b").expect("合法来源"),
+            delay: std::time::Duration::from_millis(400),
+        })
+        .with_concurrency(2)
+        .with_partial_sources(true)
+        .with_collect_deadline(Some(std::time::Duration::from_millis(50)));
+
+    let error = pipeline
+        .collect_details(10, move |source| source.fetch(since, 10))
+        .expect_err("没有来源完成必须报错");
+    assert!(
+        matches!(
+            error,
+            PipelineError::NoSourceCompleted {
+                total: 2,
+                timed_out: 2,
+                cancelled: 0
+            }
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn partial_all_failures_still_error() {
+    let since = Utc
+        .with_ymd_and_hms(2026, 12, 11, 12, 0, 0)
+        .single()
+        .expect("固定时刻");
+
+    let error = Pipeline::new()
+        .with_source(FailingSource)
+        .with_source(FailingSource)
+        .with_concurrency(2)
+        .with_partial_sources(true)
+        .collect(since, 10)
+        .expect_err("全部来源失败必须报错，不能静默产出空结果");
+    assert!(
+        matches!(
+            error,
+            PipelineError::Stage {
+                stage: Stage::Source,
+                ..
+            }
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn build_output_carries_source_statuses() {
+    let at = Utc
+        .with_ymd_and_hms(2026, 12, 11, 12, 30, 0)
+        .single()
+        .expect("固定时刻");
+    let id = SourceId::new("window.only").expect("合法来源");
+    let window = Window::new(
+        at - Duration::minutes(30),
+        at + Duration::minutes(30),
+        pinfall_types::Granularity::Custom,
+    )
+    .expect("合法窗口");
+
+    let pipeline = Pipeline::new()
+        .with_source(FailingSource)
+        .with_source(WindowOnlySource {
+            item: raw_item(&id, "https://news.example/window", at),
+        })
+        .with_normalizer(null_normalize)
+        .with_anchorer(NullAnchorer)
+        .with_keyword_extractor(NullExtractor)
+        .with_heat_engine(NullEngine)
+        .with_concurrency(2)
+        .with_partial_sources(true);
+
+    let output = pipeline
+        .build(
+            &window,
+            &HeatConfig::load_embedded().expect("配置合法"),
+            Baseline::default(),
+            &[],
+            &[],
+            usize::MAX,
+        )
+        .expect("单源失败不应中止构建");
+    assert_eq!(output.source_statuses.len(), 2);
+    assert!(matches!(
+        output.source_statuses[0].outcome,
+        pinfall_pipeline::SourceOutcome::Failed { .. }
+    ));
+    assert!(output.source_statuses[1].is_success());
+    assert_eq!(output.documents.len(), 1);
+}

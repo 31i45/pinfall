@@ -126,6 +126,9 @@ impl Transport for StaticTransport {
 }
 
 /// 限速装饰器：按主机与全局限速，真实网络与回放都适用（回放几乎不触发等待）。
+///
+/// 采集可以有界并发，所以这里**只在锁内取号，绝不在持锁时 sleep**：否则一个线程
+/// 等待时其他线程连自己的号都拿不到，并发会被重新压回串行。
 pub struct ThrottledTransport {
     inner: Arc<dyn Transport>,
     limiter: Mutex<RateLimiter>,
@@ -137,6 +140,30 @@ impl ThrottledTransport {
         Self {
             inner,
             limiter: Mutex::new(limiter),
+        }
+    }
+
+    /// 取一个发送号：锁内只推进计划时间，立刻释放。
+    fn reserve(&self, host: &str) -> Instant {
+        let mut limiter = self
+            .limiter
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        limiter.reserve(host, Instant::now())
+    }
+
+    /// 等到自己的号：等待期间不持锁，醒来后重新看时钟复核剩余时间。
+    ///
+    /// 号是单调递增的固定时刻，睡过头只会更晚发出，不会与并发的其他线程撞号；
+    /// 因此这里不需要重新排队，只需要在 `sleep` 提前返回时补足剩余等待。
+    fn wait_for(&self, slot: Instant) {
+        loop {
+            let now = Instant::now();
+            let remaining = slot.saturating_duration_since(now);
+            if remaining.is_zero() {
+                return;
+            }
+            std::thread::sleep(remaining);
         }
     }
 
@@ -158,17 +185,8 @@ impl ThrottledTransport {
 impl Transport for ThrottledTransport {
     fn get(&self, url: &str) -> Result<Vec<u8>> {
         let host = Self::host_of(url)?;
-        // 限速状态只含令牌计数，锁中毒不影响数据一致性，直接取回内部值。
-        let wait = {
-            let mut limiter = self
-                .limiter
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            limiter.acquire(&host, Instant::now())
-        };
-        if !wait.is_zero() {
-            std::thread::sleep(wait);
-        }
+        let slot = self.reserve(&host);
+        self.wait_for(slot);
         self.inner.get(url)
     }
 }
@@ -212,5 +230,40 @@ mod tests {
             RateLimiter::new(1000.0, 1000.0, Instant::now()).expect("合法速率"),
         );
         assert!(throttled.get("not a url").is_err());
+    }
+
+    /// 限速器不能在 sleep 时持锁：一个线程等自己的号时，别的线程必须能继续取号。
+    #[test]
+    fn throttled_transport_does_not_hold_the_lock_while_waiting() {
+        let inner: Arc<dyn Transport> = Arc::new(
+            StaticTransport::new()
+                .insert("https://slow.example/a", "<rss/>")
+                .insert("https://slow.example/b", "<rss/>")
+                .insert("https://fast.example/a", "<rss/>"),
+        );
+        // 每域名 1 QPS：同域名第二次请求要等满约 1 秒；全局 100 QPS，跨域名几乎不排队。
+        let throttled = Arc::new(ThrottledTransport::new(
+            inner,
+            RateLimiter::new(1.0, 100.0, Instant::now()).expect("合法速率"),
+        ));
+        let slow = Arc::clone(&throttled);
+        let handle = std::thread::spawn(move || {
+            slow.get("https://slow.example/a")
+                .expect("首次请求立即放行");
+            slow.get("https://slow.example/b")
+                .expect("第二次请求等到号");
+        });
+        std::thread::sleep(Duration::from_millis(200));
+
+        let started = Instant::now();
+        throttled
+            .get("https://fast.example/a")
+            .expect("换域名只受全局桶约束");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(400),
+            "限速器在 sleep 时持锁会把并发压回串行，实际等待 {elapsed:?}"
+        );
+        handle.join().expect("等待线程结束");
     }
 }

@@ -15,4 +15,6 @@ mod pipeline;
 pub use baseline::baseline_from_store;
 pub use cassette::{Cassette, NormalizationRecord};
 pub use error::{CassetteError, PipelineError, PipelineResult, Stage};
-pub use pipeline::{BuildDocument, BuildOutput, Normalize, Pipeline};
+pub use pipeline::{
+    BuildDocument, BuildOutput, CollectOutput, Normalize, Pipeline, SourceOutcome, SourceStatus,
+};

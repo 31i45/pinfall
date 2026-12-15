@@ -3,6 +3,8 @@
   "user_agent": "Pinfall/0.2 (contact: maintainer@pinfall.tools)",
   "timeout_secs": 5,
   "retry_once": false,
+  "concurrency": 4,
+  "deadline_secs": 45,
   "rate_limit": {
     "per_domain_qps": 1.0,
     "global_qps": 4.0

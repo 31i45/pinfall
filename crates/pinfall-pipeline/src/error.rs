@@ -72,6 +72,18 @@ pub enum PipelineError {
     #[error("采集源 {expected} 返回了来源为 {actual} 的条目")]
     SourceMismatch { expected: String, actual: String },
 
+    #[error(
+        "采集层没有任何来源在截止时间前完成：共 {total} 个来源，超时 {timed_out}，取消 {cancelled}"
+    )]
+    NoSourceCompleted {
+        /// 配置里的来源总数。
+        total: usize,
+        /// 截止时仍在请求中的来源数。
+        timed_out: usize,
+        /// 截止到点后被跳过的来源数。
+        cancelled: usize,
+    },
+
     #[error("规范化结果不自洽：DocId {id} 与 canonical_url {url} 不匹配")]
     InvalidNormalized { id: String, url: String },
 

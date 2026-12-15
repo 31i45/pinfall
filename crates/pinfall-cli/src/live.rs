@@ -45,7 +45,13 @@ pub fn pipeline(sources: Option<&Path>, preset: SourcePreset) -> Result<Pipeline
         })
         .with_anchorer(GazetteerAnchorer::load_embedded()?)
         .with_keyword_extractor(Extractor::with_embedded_config()?)
-        .with_heat_engine(LinearHeatEngine);
+        .with_heat_engine(LinearHeatEngine)
+        // M6.2：并发度与全局截止时间都来自采集配置，代码里不写死。
+        .with_concurrency(config.concurrency)
+        .with_collect_deadline(
+            (config.deadline_secs > 0).then(|| Duration::from_secs(config.deadline_secs)),
+        );
+
     for source in collector.sources() {
         pipeline = pipeline.with_shared_source(source.clone());
     }
@@ -99,6 +105,8 @@ mod tests {
             config.timeout_secs, 5,
             "8 个源 × 5 秒必须压在桌面 45 秒刷新预算内"
         );
+        assert_eq!(config.concurrency, 4, "桌面预设 4 路并发");
+        assert_eq!(config.deadline_secs, 45, "桌面预设 45 秒全局截止");
         assert!(
             config
                 .enabled_sources()
@@ -129,7 +137,9 @@ mod tests {
     fn embedded_full_sources_keep_important_unreachable_feeds_and_gdelt() {
         let config = IngestConfig::from_json(DEFAULT_SOURCES).expect("内嵌完整采集配置必须可解析");
         assert!(!config.retry_once, "完整清单也不重试");
-        assert_eq!(config.timeout_secs, 5, "完整清单与桌面共用 5 秒超时");
+        assert_eq!(config.timeout_secs, 10, "完整清单用 10 秒超时");
+        assert_eq!(config.concurrency, 8, "完整清单 8 路并发");
+        assert_eq!(config.deadline_secs, 600, "完整清单给 GDELT 留足 10 分钟");
         assert_eq!(
             config.enabled_sources().count(),
             20,

@@ -4,8 +4,12 @@
 //! 缺任一阶段实现都会返回 [`PipelineError::MissingStage`]，绝不空跑。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use pinfall_store::{
     DocumentInput, RunCounts, RunKind, SnapshotMeta, SourceCount, Store, StoredDocument,
 };
@@ -71,6 +75,9 @@ pub struct BuildOutput {
     pub deduplicated_documents: u32,
     /// 各来源贡献的文档数，按来源标识升序。
     pub source_counts: Vec<SourceCount>,
+    /// 本轮采集每个来源的结局，按注入顺序；与 `source_counts` 互补：
+    /// 前者说明「贡献了多少」，这里说明「抓没抓到、为什么没抓到」。
+    pub source_statuses: Vec<SourceStatus>,
 }
 
 impl BuildOutput {
@@ -87,32 +94,88 @@ impl BuildOutput {
     }
 }
 
-/// 把共享来源适配成流水线持有的 [`Source`]。
-struct SharedSource(std::sync::Arc<dyn Source>);
+/// 单个来源在一轮采集中的结局。
+///
+/// 这是给运维看的结构化记录：`Failed` 保留错误文本但不改变 partial 语义，
+/// `TimedOut` 表示全局截止时仍未返回，`Cancelled` 表示截止到点后被跳过的来源。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceOutcome {
+    /// 抓取成功，`items` 为该来源返回的原始条目数（去重前）。
+    Succeeded {
+        /// 原始条目数。
+        items: usize,
+    },
+    /// 抓取失败（网络、解析或契约错误）。
+    Failed {
+        /// 错误文本。
+        error: String,
+    },
+    /// 全局截止时间到点时仍未返回。
+    TimedOut,
+    /// 全局截止时间已过，来源没有被启动。
+    Cancelled,
+}
 
-impl Source for SharedSource {
-    fn id(&self) -> SourceId {
-        self.0.id()
-    }
+/// 单个来源在一轮采集中的状态。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceStatus {
+    /// 来源标识。
+    pub source: SourceId,
+    /// 结局。
+    pub outcome: SourceOutcome,
+}
 
-    fn fetch(&self, since: DateTime<Utc>, limit: usize) -> ContractResult<Vec<RawItem>> {
-        self.0.fetch(since, limit)
-    }
-
-    fn fetch_window(&self, window: &Window, limit: usize) -> ContractResult<Vec<RawItem>> {
-        self.0.fetch_window(window, limit)
+impl SourceStatus {
+    /// 是否成功抓到数据。
+    pub fn is_success(&self) -> bool {
+        matches!(self.outcome, SourceOutcome::Succeeded { .. })
     }
 }
 
+/// 一轮采集的结果：条目 + 每源结局。
+///
+/// `items` 按流水线注入顺序、来源内按原始顺序聚合，与并发度无关：并发只改变
+/// 抓取发生的时间，不改变结果顺序与计数。
+#[derive(Debug, Clone, Default)]
+pub struct CollectOutput {
+    /// 聚合后的原始条目（已按 `(source, url)` 去重并应用 `limit`）。
+    pub items: Vec<RawItem>,
+    /// 与注入顺序一致的每源状态。
+    pub statuses: Vec<SourceStatus>,
+}
+
+/// 并发工作线程回传的单源抓取结果。
+enum Fetched {
+    Items(Vec<RawItem>),
+    Failed(pinfall_types::Error),
+    Cancelled,
+}
+
 /// 可组合的流水线；每个阶段都可以单独执行以便调试。
-#[derive(Default)]
 pub struct Pipeline {
-    sources: Vec<Box<dyn Source>>,
+    sources: Vec<Arc<dyn Source>>,
     normalizer: Option<Box<dyn Normalize>>,
     anchorer: Option<Box<dyn PlaceAnchorer>>,
     extractor: Option<Box<dyn KeywordExtractor>>,
     engine: Option<Box<dyn HeatEngine>>,
     allow_partial_sources: bool,
+    concurrency: usize,
+    collect_deadline: Option<Duration>,
+}
+
+impl Default for Pipeline {
+    fn default() -> Self {
+        Self {
+            sources: Vec::new(),
+            normalizer: None,
+            anchorer: None,
+            extractor: None,
+            engine: None,
+            allow_partial_sources: false,
+            concurrency: 1,
+            collect_deadline: None,
+        }
+    }
 }
 
 impl Pipeline {
@@ -123,13 +186,30 @@ impl Pipeline {
 
     /// 追加一个采集源。
     pub fn with_source(mut self, source: impl Source + 'static) -> Self {
-        self.sources.push(Box::new(source));
+        self.sources.push(Arc::new(source));
         self
     }
 
     /// 追加一个共享采集源（例如 S1 `Collector` 已装配并限速的来源）。
-    pub fn with_shared_source(self, source: std::sync::Arc<dyn Source>) -> Self {
-        self.with_source(SharedSource(source))
+    pub fn with_shared_source(mut self, source: Arc<dyn Source>) -> Self {
+        self.sources.push(source);
+        self
+    }
+
+    /// 设置采集并发路数；`0` 与 `1` 都表示严格串行。
+    ///
+    /// 并发度来自采集配置（`IngestConfig::concurrency`），不在界面里写死。
+    pub fn with_concurrency(mut self, concurrency: usize) -> Self {
+        self.concurrency = concurrency.max(1);
+        self
+    }
+
+    /// 设置采集全局截止时间；不设置表示不设上限。
+    ///
+    /// 到点后流水线立即返回已完成的部分，未完成来源记为超时/取消，不再等待。
+    pub fn with_collect_deadline(mut self, deadline: Option<Duration>) -> Self {
+        self.collect_deadline = deadline;
+        self
     }
 
     /// 单个来源失败时是否继续使用其余来源。
@@ -196,79 +276,234 @@ impl Pipeline {
 
     /// 单步：采集。按注入顺序聚合，按 `(source, url)` 去重，`limit` 为全局上限。
     pub fn collect(&self, since: DateTime<Utc>, limit: usize) -> PipelineResult<Vec<RawItem>> {
-        self.collect_with(limit, |source| source.fetch(since, limit))
+        self.collect_details(limit, move |source| source.fetch(since, limit))
+            .map(|output| output.items)
     }
 
     /// 单步：采集一个完整窗口。窗外记录先过滤，再按 `(source, url)` 去重并限量。
     pub fn collect_window(&self, window: &Window, limit: usize) -> PipelineResult<Vec<RawItem>> {
-        self.collect_with(limit, |source| source.fetch_window(window, limit))
+        self.collect_window_details(window, limit)
+            .map(|output| output.items)
     }
 
-    fn collect_with(
+    /// 单步：采集一个完整窗口，并保留每个来源的结局（构建产物与 CLI 汇总都用它）。
+    pub fn collect_window_details(
         &self,
+        window: &Window,
         limit: usize,
-        mut fetch: impl FnMut(&dyn Source) -> ContractResult<Vec<RawItem>>,
-    ) -> PipelineResult<Vec<RawItem>> {
+    ) -> PipelineResult<CollectOutput> {
+        let window = window.clone();
+        self.collect_details(limit, move |source| source.fetch_window(&window, limit))
+    }
+
+    /// 单步：采集并保留每源结局；`fetch` 决定按 `since` 还是按窗口抓取。
+    pub fn collect_details<F>(&self, limit: usize, fetch: F) -> PipelineResult<CollectOutput>
+    where
+        F: Fn(&dyn Source) -> ContractResult<Vec<RawItem>> + Send + Sync + 'static,
+    {
         if self.sources.is_empty() {
             return Err(PipelineError::MissingStage {
                 stage: Stage::Source,
             });
         }
         if limit == 0 {
-            return Ok(Vec::new());
+            return Ok(CollectOutput::default());
         }
 
+        let fetch = Arc::new(fetch);
+        let outcomes = if self.concurrency > 1 && self.sources.len() > 1 {
+            self.fetch_concurrently(&fetch)
+        } else {
+            self.fetch_serially(fetch.as_ref())
+        };
+        self.merge_fetched(outcomes, limit)
+    }
+
+    /// 串行抓取：完全保留旧语义（按注入顺序逐个抓取）。
+    fn fetch_serially<F>(&self, fetch: &F) -> Vec<Option<Fetched>>
+    where
+        F: Fn(&dyn Source) -> ContractResult<Vec<RawItem>>,
+    {
+        let started = Instant::now();
+        self.sources
+            .iter()
+            .map(|source| {
+                if self
+                    .collect_deadline
+                    .is_some_and(|deadline| started.elapsed() >= deadline)
+                {
+                    return Some(Fetched::Cancelled);
+                }
+                Some(match fetch(source.as_ref()) {
+                    Ok(items) => Fetched::Items(items),
+                    Err(error) => Fetched::Failed(error),
+                })
+            })
+            .collect()
+    }
+
+    /// 有界并发抓取：`concurrency` 个工作线程共享一个游标，结果按来源下标回传。
+    ///
+    /// 截止时间到点后立即停止收集（不 join 未完成线程），未回传的来源由调用方记成
+    /// 超时；已经完成的来源不受影响，因此不会静默丢掉已完成的部分。
+    fn fetch_concurrently<F>(&self, fetch: &Arc<F>) -> Vec<Option<Fetched>>
+    where
+        F: Fn(&dyn Source) -> ContractResult<Vec<RawItem>> + Send + Sync + 'static,
+    {
+        let total = self.sources.len();
+        let workers = self.concurrency.min(total);
+        let started = Instant::now();
+        let deadline = self.collect_deadline;
+        let cursor = Arc::new(AtomicUsize::new(0));
+        let (sender, receiver) = mpsc::channel();
+
+        let mut handles = Vec::with_capacity(workers);
+        for _ in 0..workers {
+            let sources = self.sources.clone();
+            let cursor = Arc::clone(&cursor);
+            let sender = sender.clone();
+            let fetch = Arc::clone(fetch);
+            handles.push(std::thread::spawn(move || {
+                loop {
+                    let index = cursor.fetch_add(1, Ordering::Relaxed);
+                    let Some(source) = sources.get(index) else {
+                        return;
+                    };
+                    if deadline.is_some_and(|limit| started.elapsed() >= limit) {
+                        let _ = sender.send((index, Fetched::Cancelled));
+                        continue;
+                    }
+                    let outcome = match fetch(source.as_ref()) {
+                        Ok(items) => Fetched::Items(items),
+                        Err(error) => Fetched::Failed(error),
+                    };
+                    if sender.send((index, outcome)).is_err() {
+                        return;
+                    }
+                }
+            }));
+        }
+        drop(sender);
+        // 线程只持有 `Arc` 克隆与自己的号码，随请求超时自然结束；这里必须放手，
+        // 否则 45 秒截止会被最慢的那个来源拖成「等它超时」。
+        drop(handles);
+
+        let mut outcomes: Vec<Option<Fetched>> = (0..total).map(|_| None).collect();
+        let mut received = 0usize;
+        while received < total {
+            let message = match deadline {
+                None => receiver.recv().ok(),
+                Some(limit) => {
+                    let remaining = limit.saturating_sub(started.elapsed());
+                    if remaining.is_zero() {
+                        None
+                    } else {
+                        receiver.recv_timeout(remaining).ok()
+                    }
+                }
+            };
+            let Some((index, outcome)) = message else {
+                break;
+            };
+            if outcomes[index].is_none() {
+                received += 1;
+            }
+            outcomes[index] = Some(outcome);
+        }
+        outcomes
+    }
+
+    /// 按注入顺序合并抓取结果：顺序、去重、`limit` 与每源状态都在这里一次性确定。
+    fn merge_fetched(
+        &self,
+        mut outcomes: Vec<Option<Fetched>>,
+        limit: usize,
+    ) -> PipelineResult<CollectOutput> {
         let mut items = Vec::new();
         let mut seen = BTreeSet::new();
+        let mut statuses = Vec::with_capacity(outcomes.len());
         let mut succeeded = 0usize;
+        let mut timed_out = 0usize;
+        let mut cancelled = 0usize;
         let mut first_error = None;
-        for source in &self.sources {
+
+        for (index, source) in self.sources.iter().enumerate() {
             let expected = source.id();
-            let fetched = match fetch(source.as_ref()) {
-                Ok(fetched) => {
+            let status = match outcomes[index].take() {
+                Some(Fetched::Items(fetched)) => {
                     succeeded += 1;
-                    fetched
+                    let count = fetched.len();
+                    for item in fetched {
+                        if item.source != expected {
+                            return Err(PipelineError::SourceMismatch {
+                                expected: expected.to_string(),
+                                actual: item.source.to_string(),
+                            });
+                        }
+                        if seen.insert((item.source.clone(), item.url.clone())) {
+                            items.push(item);
+                        }
+                    }
+                    SourceStatus {
+                        source: expected,
+                        outcome: SourceOutcome::Succeeded { items: count },
+                    }
                 }
-                Err(error) if self.allow_partial_sources => {
-                    tracing::warn!(
+                Some(Fetched::Failed(error)) if self.allow_partial_sources => {
+                    warn!(
                         source = %expected,
                         error = %error,
                         "采集源失败，继续使用其余来源"
                     );
+                    let status = SourceStatus {
+                        source: expected,
+                        outcome: SourceOutcome::Failed {
+                            error: error.to_string(),
+                        },
+                    };
                     first_error.get_or_insert(PipelineError::Stage {
                         stage: Stage::Source,
                         source: error,
                     });
-                    continue;
+                    status
                 }
-                Err(source) => {
+                Some(Fetched::Failed(source)) => {
                     return Err(PipelineError::Stage {
                         stage: Stage::Source,
                         source,
                     });
                 }
-            };
-            for item in fetched {
-                if item.source != expected {
-                    return Err(PipelineError::SourceMismatch {
-                        expected: expected.to_string(),
-                        actual: item.source.to_string(),
-                    });
-                }
-                if seen.insert((item.source.clone(), item.url.clone())) {
-                    items.push(item);
-                    if items.len() >= limit {
-                        return Ok(items);
+                Some(Fetched::Cancelled) => {
+                    cancelled += 1;
+                    SourceStatus {
+                        source: expected,
+                        outcome: SourceOutcome::Cancelled,
                     }
                 }
+                None => {
+                    timed_out += 1;
+                    SourceStatus {
+                        source: expected,
+                        outcome: SourceOutcome::TimedOut,
+                    }
+                }
+            };
+            statuses.push(status);
+        }
+
+        if succeeded == 0 {
+            if let Some(error) = first_error {
+                return Err(error);
             }
+            // 没有任何来源在截止前完成：不产出空快照，显式失败。
+            return Err(PipelineError::NoSourceCompleted {
+                total: statuses.len(),
+                timed_out,
+                cancelled,
+            });
         }
-        if succeeded == 0
-            && let Some(error) = first_error
-        {
-            return Err(error);
-        }
-        Ok(items)
+        items.truncate(limit);
+        Ok(CollectOutput { items, statuses })
     }
 
     /// 单步：规范化。结果保持采集顺序，并按 URL 与同源标题指纹去重。
@@ -419,7 +654,9 @@ impl Pipeline {
         } = request;
         self.ensure_ready()?;
 
-        let raw = self.collect_window(window, limit)?;
+        let collected = self.collect_window_details(window, limit)?;
+        let raw = collected.items;
+        let source_statuses = collected.statuses;
         let pairs = self.normalize_pairs(&raw)?;
         let deduplicated_documents =
             u32::try_from(raw.len().saturating_sub(pairs.len())).unwrap_or(u32::MAX);
@@ -528,6 +765,7 @@ impl Pipeline {
             unanchored_documents,
             deduplicated_documents,
             source_counts,
+            source_statuses,
         })
     }
 
@@ -546,7 +784,8 @@ impl Pipeline {
         let run_id = store.start_run(RunKind::Build, Some(window))?;
         let outcome = (|| -> PipelineResult<BuildOutput> {
             let history_window = Window::new(
-                window.start_utc - Duration::days(i64::from(config.keyword.burst_baseline_days)),
+                window.start_utc
+                    - ChronoDuration::days(i64::from(config.keyword.burst_baseline_days)),
                 window.start_utc,
                 Granularity::Custom,
             )?;
