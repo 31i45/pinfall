@@ -6,7 +6,8 @@
 **发布形态只有一个 exe**：CLI 由 `pinfall-app.exe` 提供。参数里出现已知子命令
 （`collect`/`build`/`export`/`replay`/`diff`/`bench`/`clear`）时，同一个进程在创建
 窗口之前转入 CLI 分派；采集子进程由 GUI 用 `--internal-cli` 重新执行自身。
-`pinfall-cli` crate 仍是这套 CLI 的实现（lib + 独立二进制），供开发与测试使用。
+`pinfall-cli` crate 仍是这套 CLI 的实现（lib + 仅在开发/测试使用的独立二进制，
+不随发布包提供）。
 
 本文档对应当前实现（Session S8 + M5.1 单 exe）。契约细节见 [contracts.md](contracts.md)。
 

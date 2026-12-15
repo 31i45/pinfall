@@ -1,16 +1,22 @@
 # 性能基线（S9）
 
+> **2026-12-15（M5.2）重要说明**：本文所有数字都绑定 **2026-12-11/12 的双 exe 旧候选**。
+> M4.1–M4.3（单一观看窗口、刷新状态机、设置 v2、单实例、托盘健康、减少动画）与 M5.1
+> （单 exe 分派）之后**没有在 Windows 上复测过**，因此下列数值只作历史基线，
+> 不得当作当前发布物的结论，也不据此宣称任何预算已通过。复测须按第 5 节协议在 Windows
+> 真机重做，并把新包 SHA256 写进结果；本轮不填写任何新的未测数字。
+
 > 数据采集于 2026-12-11 至 2026-12-12，单机实测。**只记录实际测到的数字**；未测项在文末单列，
 > 不用估算值填充。当前最终候选见第 0 节，早期 S9/P2.x 数字只作历史基线；复现方法见第 5 节。
 > 2026-12-12 空间回收已删除 `dist/package-verification-*`、`dist/release-candidate-*`、
 > `dist/release-gates-*` 目录；本文引用的这些路径只作历史记录，数字与结论保留，
 > 但不能再按路径查找原始文件。
 
-## 0. 上一候选复测（2026-12-12，GUI 子系统修复前）
+## 0. 上一候选复测（2026-12-12，GUI 子系统修复前，历史）
 
-> 本节性能、内存与帧时间绑定的是 GUI 子系统修复前的二进制。当前候选已加入浮窗位置记忆与
-> `windows_subsystem = "windows"`，启动阶段已复测（§0.1.1，中位数 544 ms）；其余空闲 CPU、
-> 内存与帧时间尚未对新候选重跑，不冒充已复测。
+> 本节性能、内存与帧时间绑定的是 GUI 子系统修复前的**双 exe** 二进制。当前发布物已收敛为
+> 单个 `pinfall-app.exe`，且加入刷新调度、设置 v2、单实例、托盘健康与减少动画，
+> **下列数字全部待复测**，不冒充当前结论。启动阶段的中位数 544 ms 同样属于旧候选。
 
 测量对象是从上一版 `dist/pinfall-windows-x86_64.zip` 解出的包：ZIP SHA256
 `7639570b7a37f66c00daa65654ac9604c310c076438071f1247a4ac19c29e132`，应用 SHA256
@@ -110,7 +116,8 @@ present 间隔。10:45 的独立进程启动方式在父命令返回后被终止
 若未来要压启动，优先验证这项 IO，而不是改统计或地图资产。复现命令见第 5 节。
 
 **注意**：上述 526–544 ms 是 `--demo` 冷启动，不是当前默认体验。默认无参数启动已是实时模式：
-先显示不透明加载层，再调用 `pinfall-cli.exe --sources-preset app` 采集当前日窗口，最后打开地图。
+先显示不透明加载层，再用 `--internal-cli --sources-preset app` 重新执行自身采集当前日窗口，
+最后打开地图。
 默认 live 的首屏时间 = 网络采集时间 + 约 544 ms；本轮没有把网络采集时间固定成可比较的数字，
 不把 544 ms 写成默认启动耗时。
 
@@ -162,7 +169,10 @@ present 间隔。10:45 的独立进程启动方式在父命令返回后被终止
 | `export --format png`（含进程启动） | 74 ms | 记录项 | — |
 | 离线采集（内嵌夹具）单次摘要 | `af91e8c0…`（两次构建一致） | 必须唯一 | 通过 |
 
-## 4. 发布物体积
+## 4. 发布物体积（历史双 exe 布局）
+
+> 下表是 2026-12-12 双 exe 包的历史体积。当前发布包只有 `pinfall-app.exe`，
+> 新体积与 ZIP 大小**待 Windows CI 产出**，这里不填猜测值。
 
 | 产物 | 大小 |
 |---|---|
@@ -240,7 +250,7 @@ best-of-5，中英各一条 500 词单文档，两条用例串行执行并打印
 ## 5. 复现命令
 
 ```powershell
-$env:CARGO_TARGET_DIR = "d:\VSCode\Pinfall\target\s9"
+$env:CARGO_TARGET_DIR = "target"
 
 # 帧时间与地名库加载
 cargo test -p pinfall-render --test headless frame_time_budget_for_360x180_and_200_hotspots -- --nocapture
@@ -249,10 +259,10 @@ cargo test -p pinfall-geo --test load_budget -- --nocapture
 # 关键词单文档吞吐（debug 门禁 4ms，串行执行并打印 best-of-5）
 cargo test -p pinfall-keywords --test performance -- --nocapture
 
-# 单窗口计算耗时（release）
-cargo build --release -p pinfall-cli
-.\target\s9\release\pinfall-cli.exe --db data/perf.sqlite build --window day
-.\target\s9\release\pinfall-cli.exe --db data/perf.sqlite bench --iterations 20
+# 单窗口计算耗时（release，单 exe 的 CLI 形态）
+cargo build --release -p pinfall-app
+.\target\release\pinfall-app.exe --internal-cli --db data/perf.sqlite build --window day
+.\target\release\pinfall-app.exe --internal-cli --db data/perf.sqlite bench --iterations 20
 
 # 冷启动与空闲 CPU（release，需真实桌面会话）
 # 启动后轮询主窗句柄计时；随后取实际空闲窗口的 TotalProcessorTime 差分

@@ -1,26 +1,33 @@
-# 待办清单：本机（Win11 x86_64）不能完成或不适合完成的事项
+# 待办清单：本机（Linux 沙箱 / Win11 x86_64）不能完成或不适合完成的事项
 
-> 编写日期：2026-12-12。本文只记录**执行清单**，不含实现代码，也不改变任何既有验收结论。
-> 每个条目都来自某份文档里已经写明的「未验证 / 未达成 / 按决策不做」，不是新提出的需求。
+> 编写日期：2026-12-12；**2026-12-15（M5.2）逐条复核并重排**。本文只记录**执行清单**，
+> 不含实现代码，也不改变任何既有验收结论。每个条目都来自某份文档里已经写明的
+> 「未验证 / 未达成 / 按决策不做」，不是新提出的需求。
 > 文中引用的 `dist/package-verification-*`、`dist/release-candidate-*` 证据目录已在
 > 2026-12-12 空间回收中删除，路径只作历史记录。
+>
+> **2026-12-15 状态摘要**：发布形态已收敛为**单个 `pinfall-app.exe`**（M5.1，CLI 由同一 exe
+> 的参数分派提供），桌面端只保留「看」与感知（M4.1 已删除回放/对比/导出 UI）；远端 CI 的
+> 历史全绿与 `v0.1.2` Release 都属于**双 exe 旧布局**，单 exe 版尚未在 Windows runner 或真机
+> 上跑过。本文第 5 项因此拆为「历史已完成」与「第 18 项：单 exe 版 CI 与真机视觉基线」。
 
 ## 0. 使用约定
 
-- 每条固定四段：**现状**（可查证的代码或测量事实）、**为什么不在当前 Win11 x86_64 本机做**、
+- 每条固定四段：**现状**（可查证的代码或测量事实）、**为什么不在当前本机做**、
   **前置条件**（必须先具备什么才能开工）、**验收标准**（怎样才算做完，必须可复现）。
-- 条目存在**不代表**对应能力可用，也不代表已经在做。所有条目默认状态为「未开始」。
+- 条目存在**不代表**对应能力可用，也不代表已经在做。所有条目默认状态为「未开始」，
+  仅第 5 项（双 exe 历史 CI）已明确标记「已完成（历史布局）」。
 - 任何一条完成后，必须把结论回写到它引用的原文档（`walkthrough.md`、`performance.md`、
   `sources.md`、`geo-coverage.md`）并在本文标记，不能只更新本文件。
 - 本文不允许写入估算、外推或「应该没问题」类结论；没有实测证据的条目只能停在「未验证」。
 
 | # | 条目 | 阻塞性质 | 需要谁 / 什么 |
 |---:|---|---|---|
-| 1 | Linux / macOS 构建与运行 | 平台缺失 | 非 Windows 主机或 runner |
+| 1 | Linux / macOS 构建与桌面运行 | 平台缺失 | 非 Windows 主机或 runner |
 | 2 | Windows ARM64 构建与真机验证 | 工具链 + 设备缺失 | ARM64 MSVC 工具链 + ARM64 设备 |
 | 3 | 干净 Win11 x64 VM 验收 | 环境缺失 | 新装 Windows VM |
 | 4 | 代码签名与 SmartScreen | 资质缺失 | OV/EV 证书与签名设施 |
-| 5 | 远端 CI 实跑 | 已完成（2026-12-15，见 §5） | — |
+| 5 | 双 exe 版远端 CI 实跑 | 已完成（2026-12-15，历史布局，见 §5） | — |
 | 6 | 真实断电 / 强制关机恢复 | 破坏性验证 | 可断电 VM + 快照 |
 | 7 | 480 分钟浸泡 | 独占资源 | 独占机器 8 小时 |
 | 8 | admin2 / 区县覆盖 | 预算与需求未定 | 产品决策 + 语料 |
@@ -30,6 +37,18 @@
 | 12 | 浮窗只有基础模式 | 功能扩展 | 设计与定位决策 |
 | 13 | BBC / Guardian / Al Jazeera 不可达 | 网络不可达 | 目标网络可达 |
 | 17 | 默认实时模式跨网络启动 | 网络环境缺失 | 多地区网络 / 干净 VM |
+| 18 | 单 exe 版 Windows CI 与真机视觉基线 | 平台缺失 | Windows CI runner + 真机（见 §18） |
+| 19 | 源可用数（sources 可用计数） | 需求未定 | 产品决策 + 采集日志解析（见 §19） |
+| 20 | GUI 自动化（窗口/托盘/对话框） | 工具与稳定性 | Windows GUI 自动化设施（见 §20） |
+
+**已完成（不再作为待办）**
+
+| 项 | 完成标志 | 证据 |
+|---|---|---|
+| 单 exe 收敛 | 发布包只保留 `pinfall-app.exe`，CLI 由同一 exe 的参数分派提供；采集子进程用 `current_exe()` + `--internal-cli` 自 spawn；打包/验证脚本、`release.yml` 资产与文档同步为单 exe | M5.1 提交 `a9d01cc`；`crates/pinfall-cli/src/lib.rs` 的 `wants_cli`/`main_entry_from_process`；`scripts/package-windows.ps1`、`scripts/verify-package.ps1`；Linux 实跑 `--internal-cli build/export` 与 `pinfall-cli` digest 一致 |
+
+> 注意：单 exe 的**代码与脚本**已完成，但它在 Windows 上的 CI、真机启动与视觉基线仍未验证，
+> 因此保留为第 18 项待办，不把「代码合并」写成「已验收」。
 
 ---
 
@@ -45,11 +64,14 @@
   全部是 Windows 实现。
 - `crates/pinfall-platform/Cargo.toml` 里 `windows` 与 `tray-icon` 是**无条件依赖**，因此这条路
   目前不是「缺行为」，而是「编不过」。
-- [walkthrough.md](walkthrough.md) §7：本机无 WSL 分发版、无 Linux/macOS 主机，**未验证**。
+- 2026-12-15 补充：Linux 沙箱内可以编译并跑测试（app 需临时打开 eframe `x11` feature），
+  `cargo test --workspace --offline --no-fail-fast` 为 567 通过 / 6 失败（无 wgpu 适配器的
+  headless 用例）/ 3 ignored。**这只证明逻辑层可移植，不证明桌面行为可用**。
+- [walkthrough.md](walkthrough.md) §7：本机无 macOS 主机、无 Linux 桌面会话，**未验证**。
 
-**为什么不在当前 Win11 x86_64 本机做**
+**为什么不在当前本机做**
 
-WSL 里能编译也不等于能验收：托盘、分层窗口、原生保存对话框、置顶与点击穿透都需要真实窗口服务器
+WSL 里能编译也不等于能验收：托盘、分层窗口、原生对话框、置顶与点击穿透都需要真实窗口服务器
 与会话；WSL 的 `DISPLAY` 是转发到 Windows 的合成环境，得到的「通过」无法写成 Linux 桌面结论。
 Linux 侧还要求 GTK3 / libappindicator 之类的系统库，本机没有安装条件，也没有第二台机器验证
 X11 与 Wayland 两种会话的差异。
@@ -147,7 +169,8 @@ X11 与 Wayland 两种会话的差异。
 
 **现状**
 
-- 当前两个 exe 的 Authenticode 状态均为 **NotSigned**（walkthrough §4.3）。
+- 当前（M5.1 起）发布包只有一个 `pinfall-app.exe`，与历史双 exe 包一样**均未签名**
+  （历史状态见 walkthrough §4.3）。
 - README §8 已写明：SHA256 只能发现内容变化，**不能证明发布者身份**；SmartScreen 可能提示
   未知发布者。
 - 未签名也意味着「同一输入两次打包字节一致」这条可复现性声明与签名流程存在冲突：
@@ -176,46 +199,46 @@ X11 与 Wayland 两种会话的差异。
 
 ---
 
-## 5. 远端 CI 实跑
+## 5. 双 exe 版远端 CI 实跑（历史，已完成）
 
-**现状**（2026-12-15 已完成，本节保留原框架作为记录）
+**现状**（2026-12-15 已完成；**仅对应双 exe 旧布局**，单 exe 版见第 18 项 / §18）
 
-- `.github/workflows/ci.yml` 已在 GitHub `windows-latest` 实跑并全绿：run
+- `.github/workflows/ci.yml` 曾在 GitHub `windows-latest` 实跑并全绿：run
   <https://github.com/31i45/pinfall/actions/runs/49339935566>（提交 `783c77e`），覆盖 fmt、
   工作区测试、Clippy、`pinfall-mapgen --verify`、双打包逐字节比较、独立摘要复验、
   `verify-package.ps1` 与构件上传。
-- `.github/workflows/release.yml` 已由 tag `v0.1.2` 触发并成功发布：run
+- `.github/workflows/release.yml` 曾由 tag `v0.1.2` 触发并成功发布：run
   <https://github.com/31i45/pinfall/actions/runs/49349924420>，先复用 CI 门禁，再发布 ZIP、
   两个 EXE、`.sha256` 与 `SHA256SUMS.txt`，并在 workflow 内重新下载复核哈希与 PE 子系统。
 - Release 页 <https://github.com/31i45/pinfall/releases/tag/v0.1.2>（pre-release、未签名）；
   本机已独立下载全部资产重算，三项哈希与 `SHA256SUMS.txt` 完全一致，`pinfall-app.exe`
-  子系统 = 2、`pinfall-cli.exe` = 3（详见 README §8）。
+  子系统 = 2、`pinfall-cli.exe` = 3（详见 README §8 的历史段）。
 - 远端构建哈希（ZIP `b967a4cb…`）与本机历史打包哈希（`6291de49…`）不同，原因是构建环境/
   提交不同，已在 README §8 明确标注，不冒充逐字节相同。
-- 本轮修复的三个远端失败均有日志证据：headless 帧时间在软件适配器上改为 NOT RUN（硬件仍 4ms
+- 当时修复的三个远端失败均有日志证据：headless 帧时间在软件适配器上改为 NOT RUN（硬件仍 4ms
   硬断言）、关键词 debug 门禁由 2ms 显式修订为 4ms、`fc.exe` 改用绝对路径、release 解压目录
   动态定位。
 
-**为什么不在当前 Win11 x86_64 本机做**
+**为什么不在当前本机重做**
 
 远端 CI 的定义就是「在另一台干净 runner 上跑」。本机只能证明脚本可执行，无法证明
 `windows-latest` 上的 Rust 版本、磁盘配额、超时与缓存行为；没有远端仓库推送授权也无从触发。
+本轮（M5.2）按要求**没有 push、没有建 tag、没有触发 release**。
 
 **前置条件**
 
-- 用户授权把仓库推送到远端并启用 Actions；确认 runner 的磁盘与超时足够（双打包 + 全仓测试）。
-- 确认工作流里没有依赖本机路径的隐含假设（例如 `target\s9` 之类的本地目录）。
+- 用户授权推送单 exe 改动并触发 Actions；确认 runner 的磁盘与超时足够（双打包 + 全仓测试）。
+- 确认工作流没有依赖本机路径的隐含假设（本轮已把 README 里的 `target\s9` 示例改为 `target`）。
 
-**验收标准**（均已满足，证据如上）
+**验收标准**（历史布局已满足；单 exe 版重跑见第 18 项 / §18）
 
-- 远端 run 全绿，并保留 run URL 与日志。✓
-- 远端两次打包的 SHA256 与本地记录不一致，但差异来源可解释（构建环境/提交不同，且远端 workflow
-  自身双打包字节一致），已显式记录，未写「环境不同」一笔带过。✓
-- `verify-package.ps1` 在 runner 上通过；上传构件可下载且 SHA256 与 `.sha256` 一致。✓
-- run 链接写回 walkthrough §4.2 与 README §8，「未在远端触发」的表述已删除。✓
+- 远端 run 全绿，保留 run URL 与日志。
+- 远端 workflow 自身双打包字节一致；与本机历史哈希的差异必须可解释，不能一笔带过。
+- `verify-package.ps1` 在 runner 上通过；上传构件可下载且 SHA256 与 `.sha256` 一致。
+- run 链接回写 walkthrough 与 README，且标明对应的是单 exe 还是双 exe 布局。
 
 > 仍未完成的相邻项：生产代码签名（第 4 项）、干净 VM 验收（第 3 项）、真实断电（第 6 项）、
-> 480 分钟浸泡（第 7 项）——这些不影响本次 pre-release 发布，但正式发布前必须补齐。
+> 480 分钟浸泡（第 7 项）、单 exe 版 CI 与视觉基线（第 18 项）。
 
 ---
 
@@ -569,11 +592,12 @@ X11 与 Wayland 两种会话的差异。
 
 | 文档 | 关系 |
 |---|---|
-| [walkthrough.md](walkthrough.md) §0、§7 | 阶段验收矩阵与未验证项清单；本文是其可执行版本 |
+| [walkthrough.md](walkthrough.md) §0、§7 | 当前验收矩阵与未验证项清单；本文是其可执行版本 |
 | [performance.md](performance.md) §0.1、§6 | 冷启动预算修订与未测项；对应本文第 11 项 |
-| [sources.md](sources.md) §2、§2.2、§7.3 | 来源可达性与候选表；对应本文第 13、14 节 |
+| [sources.md](sources.md) §2、§2.2、§7.3 | 来源可达性与候选表；对应本文第 13 项与第 19 项 |
 | [geo-coverage.md](geo-coverage.md) §3–§5 | 首府例外与单格国家统计；对应本文第 8、9、10 项 |
 | [soak-test.md](soak-test.md) | 浸泡方法与指标；对应本文第 7 项 |
+| [../ARCHITECTURE.md](../ARCHITECTURE.md)、[../SECURITY.md](../SECURITY.md) | 架构不变量与安全/隐私边界；对应本文第 4、17 项 |
 
 ---
 
@@ -581,7 +605,8 @@ X11 与 Wayland 两种会话的差异。
 
 **现状**
 
-- 默认无参数启动已改为实时模式：GUI 显示加载层，调用同目录 `pinfall-cli.exe` 用
+- 默认无参数启动已改为实时模式：GUI 显示加载层，用 `--internal-cli` 重新执行自身
+  （`current_exe()`，不再依赖同目录第二个 exe），用
   `--sources-preset app` 采集当前日窗口，再打开 `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`。
 - `sources.app.json` 只含 6 个 RSS（人民网、中国新闻网、NPR、UN News、France 24、新华网），
   10 秒超时、不重试、不含 GDELT；单个来源失败会记录警告并继续，全部失败才报错。
@@ -604,3 +629,105 @@ X11 与 Wayland 两种会话的差异。
 - 在每条网络路径上记录：默认启动到地图出现的耗时、成功来源数、失败来源 id、最终库快照数。
 - 单源失败、全部失败、上次库可用三种场景都有截图或日志，且不出现演示数据。
 - 把结果回写 README §2/§7、quick-start 与 performance，未测网络继续标“未验证”。
+
+---
+
+## 18. 单 exe 版 Windows CI 与真机视觉基线
+
+**现状**
+
+- 发布形态已收敛为单个 `pinfall-app.exe`（M5.1）：`pinfall-app` 以库依赖引入 `pinfall-cli`，
+  `main` 在 GUI 初始化前用 `pinfall_cli::wants_cli` 分派，采集子进程用
+  `current_exe()` + `--internal-cli` 重新执行自身；`scripts/package-windows.ps1`、
+  `scripts/verify-package.ps1` 与 `release.yml` 已同步改为单 exe，CI 在解包复验中断言
+  「包内可执行文件数量 == 1」。
+- M4.1–M4.3 又给桌面壳加了单实例、托盘健康、减少动画、打开本地库、刷新状态机、真实新鲜度
+  与设置 v2。这些只有 Linux 单元测试（app lib 82 个用例），**从未在 Windows 上启动过**。
+- 视觉基线（字号、对比度、浮窗微调）本轮按要求没有动；`docs/images/` 里的截图全部来自
+  2026-12-12 的双 exe 旧候选，不能当作当前视觉基线。
+- 本沙箱是 Linux、无 GPU、无 Windows runner，不能执行这些验证，也没有 push/tag 授权。
+
+**为什么不在当前本机做**
+
+Windows 打包依赖 MSVC 链接器、`+crt-static` 与 PowerShell 7；真机视觉需要真实 DPI、
+托盘溢出面板、原生对话框与 wgpu 后端。Linux 沙箱只能证明代码可编译、单元测试可通过，
+不能替这些结论。
+
+**前置条件**
+
+1. 用户授权 push 到远端并触发 `ci.yml`（单 exe 版）。
+2. 一台 Windows x86_64 真机（150% 缩放）用于视觉基线与交互走查，或一套可交互的 Windows VM。
+3. 明确视觉基线口径：截图尺寸、DPI、主题、中英文各一张，以及允许的像素差异范围。
+
+**验收标准**
+
+- Windows CI 全绿：fmt/test/clippy/mapgen/双打包/哈希/`verify-package.ps1` 全部通过，
+  且解包断言包内 `*.exe` 数量恰好为 1。
+- 真机：单 exe 双击启动出图；`pinfall-app.exe --internal-cli build` 在终端能看到输出与退出码；
+  托盘菜单、关闭≠退出提示、单实例激活、减少动画、打开本地库对话框逐项可用。
+- 采集刷新走完至少一个完整周期（启动 → 60 分钟或手动刷新 → 失败退避 → 恢复），
+  失败时保留旧图并显示原因。
+- 视觉基线截图与口径写入 `docs/images/` 与 walkthrough §0，性能数字（若测）写回
+  `performance.md` 并注明绑定哪个包 SHA256。
+
+---
+
+## 19. 源可用数（sources 可用计数）
+
+**现状**
+
+- 采集侧只有「单个来源失败记录警告并继续 / 全部失败才报错」的语义
+  （`Pipeline::with_partial_sources(true)`，`sources.app.json` 6 个 RSS）。
+- 桌面端不展示「本次可用 N/6 个来源」，刷新条只显示「正在采集 + 已用时间 + 取消」；
+  `live_boot` 不解析 CLI 日志中的来源计数。
+- `HeatCell.independent_sources` 是**快照内每格的独立来源数**，不是采集期可用源数，
+  两者语义不同，不能互相冒充。
+- 本轮按要求不实现该功能；没有新增字段、没有新增文案。
+
+**为什么不在当前本机做**
+
+「源可用数」先是产品口径问题（每次刷新计数？还是持久化到快照？失败但曾成功算不算可用？），
+再是日志格式问题。没有稳定格式就解析，会把「解析失败」显示成「0/6 来源」，属于伪造进度；
+本沙箱也没有跨网络来源可达性条件。
+
+**前置条件**
+
+- 产品决策：指标定义、展示位置（顶栏/刷新条/菜单）、是否写入快照或仅会话内。
+- CLI 输出稳定契约：`build --live` 逐源结果的可解析格式（例如一行结构化 JSON 或固定文本），
+  并加回归测试防止静默变更。
+
+**验收标准**
+
+- 指标定义写进 `docs/contracts.md` 或 `docs/sources.md`，并明确与 `independent_sources` 的区别。
+- CLI 有逐源结果的稳定输出与测试；app 解析失败时必须回落到「正在采集」，不得显示假计数。
+- 单源失败、全部失败、恢复成功三种场景各有一条测试或真机记录。
+
+---
+
+## 20. GUI 自动化（窗口 / 托盘 / 对话框）
+
+**现状**
+
+- 2026-12-11/12 的真机走查靠前台 GUI 代理、`SetCursorPos`/`mouse_event`、`keybd_event`
+  与 Win32 状态回读，证据是截图与 `result.json`；**没有可重复执行的自动化套件**。
+- 现有自动测试只覆盖纯逻辑（布局宽度、设置迁移、刷新状态机、新鲜度、单实例决策函数等），
+  窗口创建、托盘菜单、原生对话框仍需人工。
+- CI 只跑 `cargo test`/clippy/fmt/mapgen 与打包，不启动 GUI。
+
+**为什么不在当前本机做**
+
+需要 Windows 交互式桌面会话、稳定的窗口等待策略与截图对比设施；共享 runner 上 GUI 用例
+容易受会话锁屏、DPI、托盘溢出与显卡驱动影响，误报会把门禁变成噪声。Linux 沙箱无显示服务器。
+
+**前置条件**
+
+- 一套 Windows GUI 自动化设施（UIA/WinAppDriver 或自建 Win32 探针），固定在真机或专用 VM。
+- 明确的等待与重试协议（窗口句柄、进程退出的超时），以及失败时保留截图/日志的约定。
+- 与 `ci.yml` 的隔离：GUI 用例作为独立 job 或 nightly，不阻塞纯逻辑门禁。
+
+**验收标准**
+
+- 至少覆盖：启动出图、`--demo`、`--db` 坏输入错误对话框、关闭≠退出提示、单实例第二实例激活、
+  托盘菜单四项、设置损坏恢复、刷新取消。
+- 每条用例有确定性通过/失败与产物（截图、退出码、日志），失败能区分产品缺陷与环境问题。
+- 结果回写 walkthrough §0；在此之前 GUI 走查继续标「人工、一次性证据」。

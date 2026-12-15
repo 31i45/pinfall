@@ -11,12 +11,18 @@ on:
 permissions:
   contents: read
 
+# 同一个 ref 的新推送会取消上一次仍在跑的 CI，避免双打包任务长时间占住 runner。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: never
 
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -24,6 +30,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: "1.99.1"
           components: clippy, rustfmt
 
       - name: Check formatting
@@ -73,6 +80,18 @@ jobs:
       - name: Verify unpacked package, licenses, PE imports, exports and clear
         shell: pwsh
         run: |
+          # 单 exe 布局：解包后必须恰好只有一个可执行文件，且必须是 pinfall-app.exe。
+          $probe = 'dist/package-exe-count'
+          if (Test-Path -LiteralPath $probe) { Remove-Item -LiteralPath $probe -Recurse -Force }
+          Expand-Archive -LiteralPath 'dist/pinfall-windows-x86_64.zip' -DestinationPath $probe
+          $exes = @(Get-ChildItem -LiteralPath $probe -Recurse -File -Filter '*.exe')
+          if ($exes.Count -ne 1) {
+            throw "package must contain exactly 1 executable, found $($exes.Count): $($exes.Name -join ', ')"
+          }
+          if ($exes[0].Name -ne 'pinfall-app.exe') {
+            throw "package executable must be pinfall-app.exe, found $($exes[0].Name)"
+          }
+          Write-Output "Verified single executable: $($exes[0].Name)"
           pwsh scripts/verify-package.ps1 `
             -Zip dist/pinfall-windows-x86_64.zip `
             -Work dist/package-verification

@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# 发布任务不能被后来者取消：已创建 Release 后中断会留下半套资产。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
@@ -17,6 +22,7 @@ jobs:
   publish:
     needs: ci
     runs-on: windows-latest
+    timeout-minutes: 60
     permissions:
       contents: write
       actions: read
@@ -25,6 +31,28 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Check tag matches workspace version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $version = $null
+          $inPackage = $false
+          foreach ($line in Get-Content -LiteralPath 'Cargo.toml') {
+            if ($line -match '^\[workspace\.package\]') { $inPackage = $true; continue }
+            if ($inPackage -and $line -match '^\[') { break }
+            if ($inPackage -and $line -match '^version\s*=\s*"([^"]+)"') {
+              $version = $matches[1]
+              break
+            }
+          }
+          if (-not $version) { throw 'Cargo.toml 中找不到 [workspace.package].version' }
+          $expected = "v$version"
+          if ($tag -ne $expected) {
+            throw "tag $tag 与 workspace 版本 $version 不一致（期望 $expected）；发版前先确认版本号再 bump"
+          }
+          Write-Output "tag $tag matches workspace version $version"
 
       - name: Download verified portable package
         uses: actions/download-artifact@v4
@@ -97,3 +125,8 @@ jobs:
           }
           . scripts/pe-imports.ps1
           if ((Get-PeSubsystem -Path (Join-Path $verify 'pinfall-app.exe')) -ne 2) { throw 'pinfall-app.exe must be GUI subsystem' }
+          # 单 exe 布局：对重新下载的 ZIP 再跑一次完整解包复验（许可、PE、离线摘要、导出、clear）。
+          pwsh scripts/verify-package.ps1 `
+            -Zip (Join-Path $verify 'pinfall-windows-x86_64.zip') `
+            -Work dist/release-published-verification
+          if ($LASTEXITCODE -ne 0) { throw 'Published package verification failed' }

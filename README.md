@@ -20,11 +20,16 @@
 - **热度**：coverage / sources / velocity / recency / concentration 五项加权，
   保留每个分项用于解释；`concentration` 使用当前窗口逐关键词、逐地点 TF 的 Top1 占比，
   没有局部关键词统计时才退回来源集中度，不以全局 TF 冒充；状态与趋势按阈值判定。
-- **呈现**：点阵世界地图、悬停浮现、检查器（固定 28 天热度曲线 + Top 5 关键词）、
-  无边框浮窗（记住上次位置）、托盘（隐藏/置顶/点击穿透）、中英双语、地图对比模式（叠加上一窗口的新增/消失/
-  升温/降温标记）、单一快照导出（canonical HeatField JSON + 原生保存对话框）。
+- **呈现**：点阵世界地图、悬停浮现、检查器（独立来源/报道数、当前窗口、Top 5 关键词）、
+  无边框浮窗（数据截至与新鲜度、最高热点、热度条、Top 关键词，可点击穿透）、
+  托盘（隐藏/置顶/点击穿透/退出）、中英双语、动效 `Auto/On/Off`、单实例。
+- **常驻感知**：默认实时模式启动即采集，之后每 60 分钟自动刷新（失败按 5/15/30 分钟退避），
+  溢出菜单可「立即刷新」，在途采集可取消；顶栏常显「更新于 X 分钟前」并按
+  `1.5×/3×` 粒度分新鲜、陈旧、过期三态，失败保留上一张地图与失败原因。
 - **可复现**：canonical JSON（4 位小数、键字典序、确定性排序）+ SHA256 摘要，
   同一输入重跑字节一致；离线夹具让无网络环境也能验收。
+- **CLI**：`export`（heatfield/json/csv/png 四格式）、`diff`（两窗口差值）、`replay`、
+  `bench`、`clear` 由同一个 `pinfall-app.exe` 的 CLI 形态提供，桌面端不再有导出/对比/回放面板。
 
 ## 2. 快速开始
 
@@ -70,7 +75,7 @@ cargo run -p pinfall-app --release -- build --window day --db data/live.sqlite `
 cargo run -p pinfall-app --release -- build --window day --db data/live-full.sqlite `
   --live --sources fixtures/ingest/sources.example.json
 
-# 4. 用本地库启动桌面应用（真实快照，时间轴按库内窗口回放）
+# 4. 用本地库启动桌面应用（读取库内已保存快照）
 cargo run -p pinfall-app --release -- --db data/live.sqlite
 
 # 5. 用导出的单个快照启动（离线只读）
@@ -81,8 +86,9 @@ cargo run -p pinfall-app --release -- data/out/pinfall-day-20261210-heatfield.js
 > 单 exe 分派；需要直接跑 CLI crate 时用 `cargo run -p pinfall-cli -- ...` 也一样。
 
 桌面端数据源按扩展名选择：`--db`/`.sqlite`/`.db` 读取本地库（同一个 exe 的 CLI 写出的真实快照，
-窗口列表来自库内已保存的快照，因此时间轴回放的是真实多窗口）；`.json` 读取单个快照。
+按设置里的粒度取库内对应窗口，不回算统计）；`.json` 读取单个快照。
 库为空、窗口缺失或快照摘要不一致都会显式报错并退出，不会静默退回演示数据。
+桌面端当前没有时间轴回放与粒度切换控件（回放/对比交给 CLI 的 `replay`/`diff`）。
 
 不带数据路径时默认是实时模式：`pinfall-app` 用 `--internal-cli` 重新执行自身，用 app 预设
 （可达 RSS、10 秒超时、不重试）采集当前日窗口，写入
@@ -105,8 +111,8 @@ crates/
 ├─ pinfall-heat/      S4 热度：五项融合、基线 z-score、状态机
 ├─ pinfall-mapgen/    S5 地图资产：Natural Earth → PFGRID v1 点阵
 ├─ pinfall-render/    S6 渲染：wgpu 实例化点阵、动效、拾取、离屏快照；纯模块可无 GPU 复用
-├─ pinfall-platform/  S7 平台：置顶/点击穿透/托盘/原生对话框/单实例/CLI 控制台附着
-├─ pinfall-app/       S7 外壳：eframe 主窗、检查器、浮窗、i18n；发布包唯一 exe
+├─ pinfall-platform/  S7 平台：置顶/点击穿透/托盘/原生对话框/单实例/动效偏好/CLI 控制台附着
+├─ pinfall-app/       S7 外壳：eframe 主窗、检查器、浮窗、刷新调度、设置 v2、i18n；发布包唯一 exe
 ├─ pinfall-store/     S8 存储：SQLite、快照、查询、导出
 ├─ pinfall-pipeline/  S8 编排：采集→锚定→关键词→热度→快照
 └─ pinfall-cli/       S8 命令行实现：collect/build/export/replay/diff/bench/clear（由 app 以库方式分派）
@@ -161,6 +167,10 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
 
 | 文档 | 内容 |
 |---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 一页架构：crate 图、数据流、关键不变量（面向外部读者） |
+| [docs/README.md](docs/README.md) | 文档索引与证据等级（冻结契约 / 一次性证据 / 历史证据） |
+| [CHANGELOG.md](CHANGELOG.md) | 按里程碑归纳的变更记录（Unreleased，不编版本号） |
+| [SECURITY.md](SECURITY.md) | 漏洞报告渠道（GitHub Security Advisories）与本地数据/网络边界 |
 | [docs/contracts.md](docs/contracts.md) | 冻结契约：HeatField schema、排序/浮点/ID 规则、PFGRID v1、trait 语义 |
 | [docs/design-tokens.md](docs/design-tokens.md) | 视觉令牌与配色来源 |
 | [docs/sources.md](docs/sources.md) | 采集来源清单、许可、JSON 配置、GDELT 取舍 |
@@ -169,33 +179,39 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
 | [docs/cli.md](docs/cli.md) | 命令行全部子命令、窗口表达式、退出码、线上模式 |
 | [docs/privacy.txt](docs/privacy.txt) | 网络边界、落盘清单、保留规则、清除命令与删除边界（随包） |
 | [docs/portable-quick-start.txt](docs/portable-quick-start.txt) | 无源码便携包快速开始（随包 `QUICK_START.txt`） |
-| [docs/performance.md](docs/performance.md) | 冷启动/空闲 CPU/内存/帧时间/体积基线（含未测项） |
-| [docs/walkthrough.md](docs/walkthrough.md) | 阶段验收矩阵、真机走查清单、真实数据联调记录、产品面收敛记录与已知偏差 |
+| [docs/performance.md](docs/performance.md) | 性能基线：当前数字多绑定旧候选，复测状态逐条标注 |
+| [docs/walkthrough.md](docs/walkthrough.md) | 阶段验收矩阵（当前）+ Windows 真机走查记录（历史证据） |
 | [docs/backlog.md](docs/backlog.md) | 本机不能完成或不适合完成的事项：现状、原因、前置条件与验收标准 |
 | [docs/soak-test.md](docs/soak-test.md) | 长时驻留浸泡的方法、指标与独立复核口径 |
 | [docs/naming.md](docs/naming.md) | Pinfall 命名占用核查与发布前动作 |
 
 ## 7. 当前状态与已知限制
 
-- 阶段状态（与 [docs/walkthrough.md](docs/walkthrough.md) §0 的阶段验收矩阵一致）：
-  阶段一、阶段二已完成；阶段三**已完成**——桌面端提供回放、地图对比模式与单一 HeatField JSON
-  导出（原生保存对话框），四格式导出与 `diff` 由 CLI 承担；阶段四**评估完成、按决策不实现**，
-  壁纸/屏保/锁屏不做，能力探测代码已在 2026-12-12 产品面收敛中删除，决策记录见
-  [docs/backlog.md](docs/backlog.md) 第 15 项。
+- 当前产品面（2026-12-15）：桌面端只保留「看」——点阵地图、悬停、检查器（来源/报道数、
+  窗口、Top 5 关键词）、浮窗、托盘、刷新与设置；**没有** 28 天曲线、地图对比面板、桌面回放、
+  GUI 导出。回放（`replay`）、两窗口差值（`diff`）与四格式导出（`export`）只在同一个 exe 的
+  CLI 形态提供；发布包只有一个 `pinfall-app.exe`。阶段四**评估完成、按决策不实现**，
+  壁纸/屏保/锁屏不做，决策记录见 [docs/backlog.md](docs/backlog.md) 第 15 项。
   「已完成」只表示对应能力有可复现证据，**不代表覆盖全量**：本机不可能完成或不适合完成的事项
-  （Linux/macOS 与 Windows ARM64、干净 VM、代码签名、远端 CI、真实断电、480 分钟浸泡、
+  （Linux/macOS 构建与桌面验证、Windows ARM64、干净 VM、代码签名、真实断电、480 分钟浸泡、
   admin2/区县、61 个首府例外、62 个单格国家、`< 400 ms` 冷启动、浮窗扩展、三个不可达源、
-  默认实时模式跨网络启动，共 14 项）逐条写在 [docs/backlog.md](docs/backlog.md)，
-  含现状、原因、前置条件与验收标准。
+  默认实时模式跨网络启动、单 exe 版 Windows CI 与真机视觉基线、源可用数、GUI 自动化，
+  共 17 项）逐条写在 [docs/backlog.md](docs/backlog.md)，含现状、原因、前置条件与验收标准。
 - 功能完成门禁（不是长时浸泡）：`cargo test --workspace --locked`、`cargo clippy --workspace
   --all-targets --locked -- -D warnings`、`cargo fmt --all -- --check`、
-  `cargo run -p pinfall-mapgen -- --verify`，以及地理覆盖断言与来源配置校验；
-  `.github/workflows/ci.yml` 已按此顺序定义并可在本机逐步执行，远端尚未实跑
-  （待办见 [docs/backlog.md](docs/backlog.md) 第 5 项）。长时浸泡只作发布后的可选观察项。
+  `cargo run -p pinfall-mapgen -- --verify`，以及地理覆盖断言与来源配置校验。
+  `.github/workflows/ci.yml` 已加 `concurrency`（同 ref 取消进行中）、`timeout-minutes`、
+  显式 toolchain `1.99.1`、解包断言「包内可执行文件数量 == 1」，并保留 fmt/test/clippy/mapgen/
+  双打包/哈希/verify 的既有顺序；**单 exe 版工作流尚未在 Windows runner 实跑**（待 Windows CI）。
+  历史双 exe 版曾在 `windows-latest` 全绿，但那份 run 不代表当前包。
+  长时浸泡只作发布后的可选观察项。
 - 已打通：采集 → 规范化 → 锚定 → 关键词 → 热度 → 快照 → 导出 → 桌面渲染，
   离线与线上（`--live`）两条路径都可运行。构建会合并库内同窗口文档与本次抓取文档（按 `DocId`
-  去重），桌面端右下显示完整/部分/未知三态覆盖摘要。2026-12-12 本机
-  `cargo test --workspace --locked` 为 477 个测试通过、0 失败、3 个联网用例 ignored。
+  去重），桌面端右下显示完整/部分/未知三态覆盖摘要。**Linux 实跑（2026-12-15，无 cargo 运行
+  Windows 能力）**：`cargo test --workspace --offline --no-fail-fast` 为 **567 个测试通过、
+  6 个失败、3 个 ignored**；6 个失败全部是 `pinfall-render --test headless` 的 GPU 用例
+  （本沙箱无 wgpu 适配器），3 个 ignored 是需要联网的来源/回放用例。这是 Linux 测试结论，
+  **不是 Windows 门禁结果**，Windows 的真机与 CI 结论待补。
 - 默认体验已是实时新闻：不带数据路径启动时，GUI 先显示加载层，并用 `--internal-cli`
   重新执行自身、以 `--sources-preset app` 采集当前日窗口，成功后再打开地图；单个 RSS
   失败会跳过并记录警告，全部失败且没有上次成功数据时显示错误层，不退回演示。
@@ -213,11 +229,11 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
   合法外观的空数据；完整构建会把库内历史文档交给关键词基线，不再让所有 `burst` 恒为 0。
   RSS/Atom 坏条目会带索引显式报错，不再静默丢弃；地点集中度使用真实局部词频；
   超过 4 位的外部 JSON 浮点在窄化前拒绝。
-  八个固定 GDELT 日窗口在 `heat-0.3.0+geo-0.2.0+kw-0.2.0` 候选上的非零 burst 为
-  `0/176/190/160/182/171/173/187`，首日冷启动为 0（v3 重建后必须重新测量，这些数字只属于
-  旧算法候选）。当前候选还启用了同源同标题去重，
+  八个固定 GDELT 日窗口在旧候选 `heat-0.3.0+geo-0.2.0+kw-0.2.0`（2026-12-12，schema v2 时代）
+  上的非零 burst 为 `0/176/190/160/182/171/173/187`，首日冷启动为 0。**这些数字只属于该旧候选**，
+  当前算法/schema 重建后必须重新测量，不能沿用。当前候选还启用了同源同标题去重，
   因此文档数、部分地点、历史 z-score 与状态不能和旧候选直接等同；逐窗口数据与对比边界见
-  [docs/walkthrough.md](docs/walkthrough.md) §3.2、§5.7。这证明历史通路已产生真实结果，
+  [docs/walkthrough.md](docs/walkthrough.md) §3.2（历史证据）。这证明历史通路已产生真实结果，
   **不等于完整 28 日基线或全部关键词精度已验收**。
 - 已知待打磨项：小城市排名必须逐条回到原文判断，不能仅凭人口排名剔除；英文关键词
   已改为「词干统计、表层词形展示」，但词干合并本身仍会把 `busy` 与 `business`
@@ -227,22 +243,29 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
   [docs/walkthrough.md](docs/walkthrough.md) §5.6。
 - 桌面历史预读通过 `load_many` 让一批窗口共享一个私有 SQLite 副本，不再每窗复制一次；
   主动单窗读取仍逐次刷新。损坏或不可读的语言设置不再阻止启动，设置保存采用原子替换。
-- 真机走查已实测以下项目（含历史 P2.x 发布包；当前最终包的复验范围以
-  [docs/walkthrough.md](docs/walkthrough.md) §4.3、§6.2 为准）：单库多窗口回放、
-  日/周/月三粒度切换、浮窗独立窗口及其 `WS_EX_TOPMOST` 置顶标志与位置记忆、非管理员干净启动、
+- 真机走查已实测以下项目（**历史证据，全部绑定 2026-12-12 的双 exe 旧候选**，记录见
+  [docs/walkthrough.md](docs/walkthrough.md) §1–§8）：单库多窗口回放、日/周/月三粒度切换、
+  浮窗独立窗口及其 `WS_EX_TOPMOST` 置顶标志与位置记忆、非管理员干净启动、
   `--db` 显式错误（坏库/空库/不支持的扩展名/不存在的路径）、托盘右键菜单全部命令
-  （隐藏/显示、置顶、点击穿透、退出）及对应 Win32 样式回读。历史 P2.7 轮次还回读过三档尺寸、
-  窗口透明与「桌面能力」灰色禁用项，这三处界面已在 2026-12-12 产品面收敛中移除，
-  记录只作历史证据保留（[docs/walkthrough.md](docs/walkthrough.md) §8）。
-  该列表以外未验证：多显示器与混合 DPI、其他 GPU/驱动组合、只读 ACL 与只读介质、
-  真实断电与父目录持久化，见 [docs/walkthrough.md](docs/walkthrough.md) §7。
-- 平台范围：**只在 Windows x86_64 上实测**，跨平台未验证。Linux、macOS、Windows ARM64 均未验证——
-  本机没有 WSL 发行版；`cargo check --target aarch64-pc-windows-msvc` 会卡在
+  （隐藏/显示、置顶、点击穿透、退出）及对应 Win32 样式回读。但这些控件并不都在当前版本里：
+  回放与粒度切换、地图对比、桌面导出已在后续里程碑从桌面端移除（改为 CLI），
+  三档尺寸、窗口透明与「桌面能力」灰色禁用项也已在 2026-12-12 产品面收敛中删除；
+  旧记录只作历史证据保留（[docs/walkthrough.md](docs/walkthrough.md) §8）。
+  **单实例、托盘健康、减少动画、打开本地库、刷新调度与设置 v2 的 Windows 行为尚未真机验证**，
+  只有单元测试覆盖。该列表以外未验证：多显示器与混合 DPI、其他 GPU/驱动组合、
+  只读 ACL 与只读介质、真实断电与父目录持久化，见 [docs/walkthrough.md](docs/walkthrough.md) §7。
+- 平台范围：**唯一有真机 GUI 证据的平台是 Windows x86_64**（截止 2026-12-12 的旧候选，
+  见 [docs/walkthrough.md](docs/walkthrough.md) §1–§8 的历史记录；单 exe 版的 Windows 真机与
+  视觉基线待 Windows CI/真机补）。Linux 只在开发沙箱内验证到「能编译并跑测试」：app 需要临时
+  打开 eframe 的 `x11` feature，`cargo test --workspace` 有 567 通过 / 6 失败（无 wgpu 适配器）/
+  3 ignored，**没有窗口、托盘、对话框等桌面行为验证**，不构成 Linux 支持声明。
+  macOS 与 Windows ARM64 未验证——`cargo check --target aarch64-pc-windows-msvc` 会卡在
   `zstd-sys` / `libsqlite3-sys` 的 C 代码编译（缺目标平台 MSVC 头文件），
   这是工具链缺口，不是 Rust 层不兼容。三者的前置条件与验收标准见
   [docs/backlog.md](docs/backlog.md) 第 1、2、3 项。
-- 未验证项：当前候选的 8 小时（480 分钟）连续驻留**未验证**，也没有干净 VM 或远端 CI 证据。
-  旧候选在 2026-12-12 07:42:18 +08:00
+- 未验证项：8 小时（480 分钟）连续驻留**未验证**；单 exe 版既没有 Windows 真机证据，
+  也没有对应的远端 CI run 与干净 VM 证据（以下浸泡/走查数字都绑定 2026-12-12 的双 exe 旧候选，
+  只作历史记录，不能转写成当前包结论）。旧候选在 2026-12-12 07:42:18 +08:00
   启动的浸泡于 5006.801 秒时提前退出，只有 84 个样本，不计为通过；历史记录中原始证据曾位于
   `dist/package-verification-final/soak-480-final/`。当前候选已于 2026-12-12 10:54:33 +08:00
   通过 Windows 任务计划程序重新启动采样，但该任务在 242.398 秒、5 个样本处以
@@ -279,9 +302,11 @@ Windows GUI（2），防止发布包重新带回启动黑窗。
 打包应得到相同字节，并生成、复验 `dist/pinfall-windows-x86_64.zip.sha256`。CI 定义见
 [.github/workflows/ci.yml](.github/workflows/ci.yml)，包含干净检出后的测试、静态检查、
 地图资产验证、双打包逐字节比较、独立摘要复验，以及解包后的许可索引、PE 导入、隔离离线构建、
-四种导出和完整 clear/幂等复验；通过这些检查后才上传构件。远端 CI 已在 `windows-latest`
-实跑并全绿（run <https://github.com/31i45/pinfall/actions/runs/49339935566>，对应提交
-`783c77e`）。
+四种导出和完整 clear/幂等复验，并断言解包后包内可执行文件数量恰好为 1；通过这些检查后才上传构件。
+工作流带 `concurrency`（同 ref 取消进行中）与 `timeout-minutes`，toolchain 显式固定 `1.99.1`。
+历史双 exe 版曾在 `windows-latest` 全绿（run
+<https://github.com/31i45/pinfall/actions/runs/49339935566>，提交 `783c77e`），但那份 run
+验证的是两个 exe 的旧布局，**不能当作单 exe 包的 CI 结论**；单 exe 版待 Windows CI 实跑。
 
 `pinfall-app.exe` 使用 Windows GUI 子系统，双击或从资源管理器启动不会出现 PowerShell/
 控制台黑窗；**同一个 exe 也是 CLI**：把子命令写在参数里（例如
@@ -324,11 +349,15 @@ PE 导入、隔离离线 CLI、GUI/故障/WAL 与短时性能证据见 [docs/wal
 ## 9. 开发门禁
 
 ```powershell
-$env:CARGO_TARGET_DIR = "d:\VSCode\Pinfall\target\s9"   # 并行会话各用独立目录
+$env:CARGO_TARGET_DIR = "target"   # 并行会话各用独立目录
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
+
+在无显示服务器的 Linux 沙箱里编译 `pinfall-app` 需要临时给 `eframe` 打开 `x11` feature
+（不提交该改动）；无 wgpu 适配器时 `pinfall-render` 的 headless 帧时间用例会失败，
+这是环境限制而不是代码回归。
 
 `assets/` 下的地名库与地图资产是预处理的二进制产物，生成方式见
 [docs/map-asset.md](docs/map-asset.md) 与 `cargo run -p pinfall-geo --bin geo-prep -- --help`。
