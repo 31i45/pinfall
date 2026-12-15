@@ -45,7 +45,7 @@ RSS/Atom + GDELT GKG
         ▼
      geo：GeoNames + Natural Earth 地名库，别名匹配、置信度分级、不足时上卷到国家
         ▼
-  keywords：中英分词（jieba + 英文词干），TF-IDF、突增、窗口内历史基线
+  keywords：中英法德西分词（jieba + Snowball 词干，按语种选停用词表），TF-IDF、突增、窗口内历史基线
         ▼
     heat：coverage / sources / velocity / recency / concentration 五项加权
         ▼

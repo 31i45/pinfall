@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 手工构造的最小 RSS 2.0 样本，不是真实抓取。
+     2026-12-15 本沙箱对 tagesschau.de 的 TLS 握手被对端中断（curl: (35) unexpected eof），
+     无法录制真实响应；本文件只用于验证「德语源 → lang_hint=de → 德语分词」这条链路。
+     它不代表 tagesschau 的当前 feed 结构，联网复测后应替换为真实录制。 -->
+<rss version="2.0" xml:lang="de">
+  <channel>
+    <title>tagesschau.de - Startseite</title>
+    <link>https://www.tagesschau.de/</link>
+    <description>Aktuelle Nachrichten</description>
+    <language>de</language>
+    <item>
+      <title>Der Bundestag beschließt den Haushalt nach langer Debatte</title>
+      <link>https://www.tagesschau.de/inland/bundestag-haushalt-101.html</link>
+      <description><![CDATA[<p>Nach stundenlangen Verhandlungen hat der Bundestag den Haushalt beschlossen.</p>]]></description>
+      <pubDate>Mon, 15 Dec 2026 04:20:00 +0000</pubDate>
+      <guid isPermaLink="true">https://www.tagesschau.de/inland/bundestag-haushalt-101.html</guid>
+    </item>
+    <item>
+      <title>Wetterdienst warnt vor schweren Unwettern im Süden</title>
+      <link>https://www.tagesschau.de/wetter/unwetter-warnung-103.html</link>
+      <description><![CDATA[<p>Für Bayern und Baden-Württemberg gilt eine Warnung vor Starkregen.</p>]]></description>
+      <pubDate>Mon, 15 Dec 2026 03:55:00 +0000</pubDate>
+      <guid isPermaLink="true">https://www.tagesschau.de/wetter/unwetter-warnung-103.html</guid>
+    </item>
+  </channel>
+</rss>

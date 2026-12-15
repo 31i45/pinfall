@@ -54,7 +54,10 @@ fn example_sources_cover_chinese_and_non_chinese_feeds() {
         };
         match lang_hint {
             Some(Lang::Zh) => zh += 1,
-            Some(Lang::En) | Some(Lang::Unknown) => non_zh += 1,
+            Some(Lang::En) | Some(Lang::Fr) | Some(Lang::De) | Some(Lang::Es)
+            | Some(Lang::Unknown) => {
+                non_zh += 1;
+            }
             None => {}
         }
     }
@@ -153,11 +156,11 @@ fn app_config_is_a_fast_rss_only_subset() {
     assert!(!config.retry_once, "桌面默认不应重试不可达来源");
     assert_eq!(
         config.timeout_secs, 5,
-        "20 个源 × 5 秒、4 路并发必须压在 45 秒采集截止内（桌面父进程另有 60 秒 kill 兜底）"
+        "23 个源 × 5 秒、4 路并发必须压在 45 秒采集截止内（桌面父进程另有 60 秒 kill 兜底）"
     );
     assert_eq!(config.concurrency, 4, "桌面预设 4 路并发");
     assert_eq!(config.deadline_secs, 45, "桌面预设 45 秒全局截止");
-    assert_eq!(config.enabled_sources().count(), 20, "桌面默认覆盖 20 个源");
+    assert_eq!(config.enabled_sources().count(), 23, "桌面默认覆盖 23 个源");
     for source in &config.sources {
         assert!(
             matches!(source, SourceConfig::Rss { .. }),
@@ -171,14 +174,14 @@ fn app_config_is_a_fast_rss_only_subset() {
     }
 }
 
-/// M6.2 冻结的完整清单：20 个桌面 RSS + 22 个完整清单专用 RSS + GDELT GKG，共 43 个。
+/// 完整清单：23 个桌面 RSS + 22 个完整清单专用 RSS + GDELT GKG，共 46 个。
 ///
 /// 这个集合是显式决策，不是「配置里碰巧有什么」：删源、加源都必须同时改这里与
 /// `docs/sources.md` §2。三条硬约束：
 /// 1. app 预设必须是 full 的子集（桌面能抓到的，完整清单一定能抓到）；
 /// 2. 可达性不是存在性依据：当前环境不可达的来源留在清单里，运行期按 partial 跳过
 ///    并记录健康状态；
-/// 3. 法语/德语/西语来源在 `Lang` 扩展前不启用，也不许写 `lang_hint=en` 糊过去。
+/// 3. 法语/德语/西语来源必须带正确的 `lang_hint`（M6.5 起启用），不许写 `lang_hint=en` 糊过去。
 #[test]
 fn source_inventory_matches_the_m6_2_decision() {
     let config = example_config();
@@ -189,7 +192,7 @@ fn source_inventory_matches_the_m6_2_decision() {
         .collect::<BTreeSet<_>>();
 
     let expected: BTreeSet<&str> = [
-        // 桌面 app 预设的 20 个 RSS（也是 full 的前 20 个）
+        // 桌面 app 预设的 23 个 RSS（也是 full 的前 23 个）
         "bbc.world",
         "guardian.world",
         "npr.world",
@@ -210,6 +213,10 @@ fn source_inventory_matches_the_m6_2_decision() {
         "thenational.ae",
         "africanews",
         "arstechnica",
+        // M6.5：Lang 扩展后启用的三个非英语源（同时进入桌面预设）
+        "lemonde.world",
+        "tagesschau.de",
+        "elpais.world",
         // 只在完整清单里使用的 22 个 RSS
         "xinhua.zh",
         "globaltimes.world",
@@ -238,7 +245,7 @@ fn source_inventory_matches_the_m6_2_decision() {
     ]
     .into_iter()
     .collect();
-    assert_eq!(ids, expected, "完整清单与 M6.2 冻结的 43 个源不一致");
+    assert_eq!(ids, expected, "完整清单与 M6.5 冻结的 46 个源不一致");
 
     // 桌面预设必须是完整清单的子集。
     let app = IngestConfig::load(fixture("sources.app.json")).expect("桌面配置合法");
@@ -250,12 +257,25 @@ fn source_inventory_matches_the_m6_2_decision() {
         );
     }
 
-    // 暂缓的非英语源不得偷偷启用，也不得用 lang_hint=en 冒充英语。
-    for deferred in ["lemonde.world", "tagesschau.de", "elpais.world"] {
-        assert!(
-            !ids.contains(deferred),
-            "{deferred} 需要 Lang 扩展后才能启用，当前不得进入清单"
-        );
+    // M6.5：三个非英语源已启用，语言提示必须与来源语种一致。
+    for (id, lang) in [
+        ("lemonde.world", Lang::Fr),
+        ("tagesschau.de", Lang::De),
+        ("elpais.world", Lang::Es),
+    ] {
+        let source = config
+            .sources
+            .iter()
+            .find(|source| source.id() == id)
+            .unwrap_or_else(|| panic!("{id} 必须进入完整清单"));
+        match source {
+            SourceConfig::Rss { lang_hint, .. } => assert_eq!(
+                *lang_hint,
+                Some(lang),
+                "{id} 的 lang_hint 必须是 {lang:?}，不许写成 en 冒充"
+            ),
+            other => panic!("{id} 应是 RSS 源：{other:?}"),
+        }
     }
     // M6.1 的三条来源按重要性重排降级，不是网络原因。
     for demoted in ["thelocal.de", "globalnews.world", "japantoday.all"] {

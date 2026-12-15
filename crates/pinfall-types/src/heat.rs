@@ -761,7 +761,7 @@ mod tests {
     use super::*;
     use crate::ids::{CityId, CountryCode};
 
-    const ALGO: &str = "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0";
+    const ALGO: &str = "heat-0.4.0+geo-0.3.0+kw-0.3.0+src-0.1.0";
 
     fn window() -> Window {
         use chrono::TimeZone;

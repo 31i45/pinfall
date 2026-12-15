@@ -345,7 +345,7 @@ mod tests {
             .expect("固定时刻");
         HeatField {
             schema: HeatField::SCHEMA,
-            algo_version: "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0".to_owned(),
+            algo_version: "heat-0.4.0+geo-0.3.0+kw-0.3.0+src-0.1.0".to_owned(),
             window: Window::ending_at(end, Granularity::Day).expect("合法窗口"),
             generated_at: Utc::now(),
             provenance: pinfall_types::Provenance {

@@ -22,9 +22,9 @@ Source（RssSource / GdeltGkgSource）
 ## 2. 来源矩阵
 
 `fixtures/ingest/sources.example.json` 是内置的完整公开源清单（不含付费墙、不需要账号）：
-**42 个 RSS + 1 个 GDELT GKG（共 43 个）**，`timeout_secs=10`、`retry_once=false`、
+**45 个 RSS + 1 个 GDELT GKG（共 46 个）**，`timeout_secs=10`、`retry_once=false`、
 `concurrency=8`、`deadline_secs=600`、`per_domain_qps=0.5` / `global_qps=2.0`。
-`fixtures/ingest/sources.app.json` 是桌面默认的快速子集：**20 个 RSS**，`timeout_secs=5`、
+`fixtures/ingest/sources.app.json` 是桌面默认的快速子集：**23 个 RSS**，`timeout_secs=5`、
 `concurrency=4`、`deadline_secs=45`、不重试、不含 GDELT。**app 必须始终是 full 的子集**
 （可执行断言见 §7.2）。两个预设都开启「单源失败不中止」
 （`Pipeline::with_partial_sources(true)`）：单个来源失败/超时/取消只记录状态并继续使用其余来源，
@@ -35,12 +35,12 @@ M6.2 的排序原则（与 M6.1 一致，写进断言避免漂移）：
 
 1. **重要性第一，可达性只描述当前环境健康状态**。BBC / Guardian / Al Jazeera 即使在当前
    环境 0/3 可达，仍然在 app 20 里；运行期由 partial 逐源跳过并记录，**不作为移除理由**。
-2. **app 与 full 的顺序是「桌面优先」**：full 的前 20 个 id 与 app 完全一致，另 22 个
+2. **app 与 full 的顺序是「桌面优先」**：full 的前 23 个 id 与 app 完全一致，另 22 个
    RSS + GDELT 只在 `full` 中启用。
-3. **3 个非英语源暂缓**：`lemonde.world`（法语）、`tagesschau.de`（德语）、
-   `elpais.world`（西语）**不启用**——当前 `Lang` 只有 `Zh` / `En` / `Unknown`，
-   它们会被标成英文并走英文词干，属于错误数据；也不允许写 `lang_hint=en` 糊过去。
-   等 `Lang` 扩展后再按 §7.3 复测加入。
+3. **M6.5 启用 3 个非英语源**：`lemonde.world`（fr）、`tagesschau.de`（de）、
+   `elpais.world`（es）。`Lang` 已扩到 `Zh/En/Fr/De/Es/Unknown`，关键词层按语种选
+   Snowball 词干与停用词表，来源侧 `lang_hint` 如实标注，**没有**写 `lang_hint=en` 糊过去。
+   三者同时进入 app 预设（23 源），预算实测见下方的「M6.5 预算复测」。
 4. **M6.1 的 3 个源按重要性降级**（不是网络原因）：`thelocal.de`、`globalnews.world`、
    `japantoday.all` 不再进入 full。
 5. **这是「结构性覆盖 + 明确的不可得源」，不是「全球覆盖」**：Reuters 公开 RSS 已下线、
@@ -74,6 +74,9 @@ M6.2 的排序原则（与 M6.1 一致，写进断言避免漂移）：
 | `thenational.ae` | The National（阿联酋） | RSS 2.0 | `https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml` | en | 阿联酋 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
 | `africanews` | Africanews | RSS 2.0 | `https://www.africanews.com/feed/rss` | en | 泛非 | 公开 RSS，仅取元数据 | HTTP 200，`application/xhtml+xml` 但正文是 RSS，50 条 `<item>`（2026-12-15） | app + full | **PASS**（2026-12-15） |
 | `arstechnica` | Ars Technica | RSS 2.0 | `https://feeds.arstechnica.com/arstechnica/index` | en | 美国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `lemonde.world` | Le Monde（首页） | RSS 2.0 | `https://www.lemonde.fr/rss/une.xml` | fr | 法国 | 公开 RSS（正文付费） | **TLS 握手被对端中断**（2026-12-15，`curl: (35) unexpected eof`，无 HTTP 状态）；无真实响应，回放夹具为手工构造 | app + full | **FAIL**（2026-12-15）：TLS 握手中断，partial 跳过并记录 |
+| `tagesschau.de` | tagesschau | RSS 2.0 | `https://www.tagesschau.de/index~rss2.xml` | de | 德国 | 公开 RSS，仅取元数据 | **TLS 握手被对端中断**（2026-12-15，同上）；无真实响应，回放夹具为手工构造 | app + full | **FAIL**（2026-12-15）：TLS 握手中断，partial 跳过并记录 |
+| `elpais.world` | El País（portada） | RSS 2.0 | `https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada` | es | 西班牙 | 公开 RSS（正文付费） | **TLS 握手被对端中断**（2026-12-15，同上）；无真实响应，回放夹具为手工构造 | app + full | **FAIL**（2026-12-15）：TLS 握手中断，partial 跳过并记录 |
 | `xinhua.zh` | 新华网时政 | RSS 2.0 | `https://www.xinhuanet.com/politics/news_politics.xml` | zh | 中国 | 公开 RSS，仅取元数据 | HTTP 200，300 条 `<item>`（2026-12-12） | full | **PASS**（2026-12-12） |
 | `globaltimes.world` | 环球时报英文 | RSS 2.0 | `https://www.globaltimes.cn/rss/outbrain.xml` | en | 中国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `euronews.world` | Euronews World | RSS 2.0 | `https://www.euronews.com/rss?level=theme&name=news` | en | 欧洲（法国） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
@@ -98,12 +101,12 @@ M6.2 的排序原则（与 M6.1 一致，写进断言避免漂移）：
 | `who.news` | WHO News | RSS 2.0 | `https://www.who.int/rss-feeds/news-english.xml` | en | 国际（WHO） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `gdelt.gkg` | GDELT GKG | GDELT 15 分钟批次 | `https://data.gdeltproject.org/gdeltv2/lastupdate.txt` | — | 国际 | GDELT 开放数据（可自由使用，需署名 GDELT Project） | HTTP 200（319 字节清单，2026-12-12） | full | **PASS**（2026-12-12） |
 
-覆盖口径：内置 43 个源 = 42 个 RSS（3 个中文 + 39 个英文/国际）+ 1 个开放数据源；
+覆盖口径：内置 46 个源 = 45 个 RSS（3 个中文 + 37 个英文/国际 + 3 个法/德/西）+ 1 个开放数据源；
 其中 **13 个有实测 PASS**（2026-12-12：人民网、中国新闻网、新华网英文、新华网时政、CGTN、
 NPR、France 24、UN News、GDELT；2026-12-15：euobserver、science、nature、africanews），
-**5 个 FAIL 但保留**（BBC、Guardian、Al Jazeera、DW、
-NYT：按重要性判断留在清单内，运行期 partial 跳过并记录），**其余 25 个未复测**
-（只有来源审计记录，不代表已经联网验收）。
+**8 个 FAIL 但保留**（BBC、Guardian、Al Jazeera、DW、NYT 按重要性留在清单内；
+Le Monde、tagesschau、El País 是本沙箱 TLS 不可达，同样按重要性保留，运行期 partial 跳过并记录），
+**其余 25 个未复测**（只有来源审计记录，不代表已经联网验收）。
 
 **源的存在性与网络可达性分开判断**：当前环境拿不到的来源照常留在清单里，运行期由
 partial 逐源跳过并记录状态，**不作为移除源的理由**；反过来，可达也不是保留的理由——
@@ -117,8 +120,12 @@ partial 逐源跳过并记录状态，**不作为移除源的理由**；反过�
   **55.20 秒**。M6.2 落地 4 路并发 + 45 秒全局截止后，app 才从 8 源扩到 20 源；
 - **M6.2 的预算重算**（4 路并发、5 秒超时、20 源、全局 4 QPS）：
   20 / 4 = 5 批 × 5 秒 = 25 秒网络上限，叠加全局 4 QPS 的 4.75 秒排队，**约 30 秒**，
-  留约 15 秒给锚定/关键词/热度/落库；full 是 43 源、8 路、10 秒超时、2 QPS，
+  留约 15 秒给锚定/关键词/热度/落库；full 是 46 源、8 路、10 秒超时、2 QPS，
   RSS 部分约 60–80 秒，GDELT 单源 4–6 分钟，由 `deadline_secs=600` 兜底；
+- **M6.5 预算复测（23 源进 app 的依据）**：同样的 TEST-NET 全超时法，2026-12-15 在 Linux 上
+  app 版 20 源 / 4 路 **25.93 秒**、23 源（加 Le Monde / tagesschau / El País）/ 4 路
+  **30.67 秒**，增量 4.74 秒。23 源仍压在采集层 **45 秒**截止内（余 ≥14 秒给 partial 构建与落库），
+  父进程 60 秒 kill 兜底不变，因此三个非英语源**同时进入 app 预设**，而不是只进 full。
 - **M6.3 把父进程与采集层的两道时限错开**：父进程 `refresh::BUDGET` = **60 秒**
   （kill 兜底），采集层 `sources.app.json` 的 `deadline_secs` = **45 秒**（正常路径）。
   45 秒截止到点后仍有 ≥15 秒完成「停止未完成源 → partial 构建 → 落库」；
@@ -139,6 +146,11 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
   （GDELT DOC API）、`rss.nytimes.com`、`rss.dw.com` 均直连超时；
   BBC / Guardian / Al Jazeera 在 10 秒内**连 HTTP 状态码都拿不到**，
   因此**没有为它们录制夹具**，也没有把它们的抓取纳入离线自动测试；
+- 2026-12-15 的真实采样另发现 3 个域名在 **TLS 握手阶段**被对端中断：
+  `www.lemonde.fr`、`www.tagesschau.de`、`feeds.elpais.com`，`curl` 均返回
+  `(35) SSL routines::unexpected eof while reading`、`http_code=000`；同日同环境
+  `euobserver.com` / `www.nature.com` 可正常 200，说明不是沙箱整体断网。
+  这三源因此**没有真实响应可裁剪**，回放夹具是手工构造的最小 RSS（文件头已注明）；
 - 可直连的域名：`people.com.cn`、`chinanews.com.cn`、`xinhuanet.com`、
   `news.un.org`、`france24.com`、`feeds.npr.org`、`data.gdeltproject.org`；
   夹具取自其中的人民网 RSS、阮一峰 Atom 与 GDELT 官方导出。
@@ -151,10 +163,12 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
   `BuildOutput::source_statuses`、CLI 的 `sources=` 汇总行，以及桌面壳读取的
   `<db>.sources.json` 旁车文件（§8 第 10 条）；
 - 它们没有夹具，也不参与离线回放测试；换到可达网络后按 §7.3 复测并回填 §2 的健康状态即可；
-- **被夹具覆盖并纳入离线自动测试**的只有人民网 RSS、阮一峰 Atom 与 GDELT GKG；
-  其余 40 个来源只有联网验收证据或来源审计记录，没有夹具，不参与回放测试；
-- M6.2 新增/恢复的源**没有做联网复测**：2026-12-15 的沙箱没有可用的出网验收条件，
-  不能替代真机验收。启用前仍要跑 §7.3 的逐源联网验收，确认地址仍然有效。
+- **被夹具覆盖并纳入离线自动测试**的是人民网 RSS、阮一峰 Atom、GDELT GKG、
+  science RDF、africanews RSS，以及法/德/西三份**手工构造**的最小 RSS；
+  其余来源只有联网验收证据或来源审计记录，没有夹具，不参与回放测试；
+- 2026-12-15 的沙箱**有出网能力但不覆盖全部域名**：euobserver / science / nature /
+  africanews / xinhua.zh 可直连并已真实采样；lemonde / tagesschau / elpais 与 BBC 等
+  一样不可达（前者卡在 TLS 握手）。可直连不等于真机可达，Windows 真机仍需按 §7.3 复测。
 
 ### 2.2 候选源、降级源与暂缓源
 
@@ -166,13 +180,16 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 | Global News (Canada) | `https://globalnews.ca/world/feed/` | 加拿大区域新闻为主，国际覆盖可由 CBC World（已在 app 20）承担 |
 | Japan Today | `https://japantoday.com/feed/atom` | 聚合/转载比例高，日本视角由 The Japan Times 覆盖 |
 
-**M6.2 暂缓（等 `Lang` 扩展，当前不启用）**：
+**M6.5 已启用（原「等 `Lang` 扩展」的三个非英语源）**：
 
-| 来源 | 地址 | 语言 | 暂缓原因 |
+| 来源 | 地址 | 语言 | 启用依据 |
 |---|---|---|---|
-| Le Monde | `https://www.lemonde.fr/rss/une.xml` | fr | `Lang` 只有 `Zh` / `En` / `Unknown`，法语会被标成英文并走英文词干 |
-| tagesschau | `https://www.tagesschau.de/index~rss2.xml` | de | 同上（德语） |
-| El País | `https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada` | es | 同上（西语） |
+| Le Monde | `https://www.lemonde.fr/rss/une.xml` | fr | `Lang` 已加 `Fr/De/Es`，关键词层按 `lang_hint` 选法语 Snowball 词干与法语停用词表；预算实测见 §2「M6.5 预算复测」 |
+| tagesschau | `https://www.tagesschau.de/index~rss2.xml` | de | 同上（德语；变音字母不做 ASCII 折叠，停用词表按原文写 ö/ü/ä/ß） |
+| El País | `https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada` | es | 同上（西语；重音字母按原文写 á/é/í/ó/ú/ñ） |
+
+三个源在本沙箱**当前不可达**（TLS 握手中断，见 §2.1），但按「重要性第一」原则**保留在
+app + full 里**，运行期 partial 逐源跳过并记录；联网复测后应把真实响应替换掉手工夹具。
 
 **当前环境不可达但保留在清单内（2026-12-12 实测）**：
 
@@ -204,7 +221,7 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
    **正文**付费，但 RSS 本身公开；Pinfall 只取元数据（标题、链接、时间），不抓正文。
 2. 每个请求携带明确身份 `User-Agent`（配置项 `user_agent`），不伪装浏览器。
 3. 限速与并发：完整清单 `per_domain_qps=0.5` / `global_qps=2.0`、8 路并发、10 秒超时；
-   桌面 `app` 预设为 `1.0` / `4.0`、4 路并发、5 秒超时（20 个源，必须压在 45 秒采集截止内）。
+   桌面 `app` 预设为 `1.0` / `4.0`、4 路并发、5 秒超时（23 个源，必须压在 45 秒采集截止内）。
    两者都远低于人工浏览的压力。
 4. 只保存**元数据**（标题、摘要、链接、时间），不抓取正文，不做转载与再分发。
 5. GDELT 数据按其公开说明使用。运行时完整响应只在内存中解析，不自动写入 `data/cache/`；
@@ -248,7 +265,9 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 {"kind": "gdelt_gkg", "id": "gdelt.gkg", "url": "https://data.gdeltproject.org/gdeltv2/lastupdate.txt", "enabled": true}
 ```
 
-- `lang_hint` 只作提示：语言判定优先看标题/摘要的字符构成，判不出来才退回提示。
+- `lang_hint` 是**拉丁文本的语种依据**（M6.5 起）：汉字优先（标题/摘要含汉字即判 `zh`），
+  拉丁标题按提示取 `en`/`fr`/`de`/`es`，提示不是拉丁语种或缺失时按 `en`；
+  纯数字/符号才退到 `Lang::Unknown`。字符构成无法区分英法德西，因此不允许用「看字符猜语种」。
 - `enabled` 缺省为 `true`。
 
 ---
@@ -355,7 +374,8 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 - 时间统一 UTC；`feed-rs` 把只有日期的 `pubDate`（如 `2025-06-05`）归一到当日
   `00:00:00Z`——这是来源给出的日期，不是采集时间，不做进一步「精度伪造」；
 - 来源完全没给时间 → `published_at = None`，绝不用 `fetched_at` 冒充；
-- 语言：先看标题字符构成，再看摘要，最后退回 `lang_hint`，三者都无则 `Lang::Unknown`。
+- 语言：汉字优先（标题、摘要任一含汉字即 `zh`）；拉丁文本按 `lang_hint` 取 en/fr/de/es，
+  没有拉丁语种提示才按 `en`；三者都无则 `Lang::Unknown`。详见 §8 第 17 条。
 
 ---
 
@@ -397,8 +417,11 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 | `gdelt/20261211090000.gkg.csv` | GDELT `20261211090000.gkg.csv.zip` | 解压后取前 6 条记录，制表符与 27 列原样 |
 | `rss1/science.rdf` | `https://www.science.org/rss/news_current.xml` | **2026-12-15 真实响应**，裁到前 3 条 `<item>`；RDF 根与 `dc:date` 原样（含元素内换行） |
 | `rss/africanews.xml` | `https://www.africanews.com/feed/rss` | **2026-12-15 真实响应**，裁到前 3 条 `<item>`；响应头是 `application/xhtml+xml`，正文是 RSS 2.0 |
-| `sources.example.json` | — | 默认可用的公开源清单（43 源） |
-| `sources.app.json` | — | 桌面快速子集（20 源，app ⊂ full） |
+| `rss/lemonde-une.xml` | `https://www.lemonde.fr/rss/une.xml` | **手工构造**（本沙箱 TLS 不可达，无真实响应）：2 条法语 item，文件头注明非真实抓取 |
+| `rss/tagesschau-index.xml` | `https://www.tagesschau.de/index~rss2.xml` | **手工构造**：2 条德语 item，文件头注明非真实抓取 |
+| `rss/elpais-portada.xml` | `https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada` | **手工构造**：2 条西语 item，文件头注明非真实抓取 |
+| `sources.example.json` | — | 默认可用的公开源清单（46 源） |
+| `sources.app.json` | — | 桌面快速子集（23 源，app ⊂ full） |
 
 裁剪只为控制仓库体积，字段与编码未做任何改写（UTF-8、无 BOM、LF 换行）。
 人工录制时的原始完整响应只落在 `data/cache/`（已 `.gitignore`），不提交；正常 `--live`
@@ -415,7 +438,7 @@ cargo test -p pinfall-ingest --locked
 
 | 测试 | 覆盖 |
 |---|---|
-| `cargo test -p pinfall-ingest --test replay` | `StaticTransport` 回放人民网 RSS、阮一峰 Atom、GDELT GKG |
+| `cargo test -p pinfall-ingest --test replay` | `StaticTransport` 回放人民网 RSS、阮一峰 Atom、GDELT GKG、science RDF、africanews RSS 与法/德/西三份手工样本 |
 | `cargo test -p pinfall-ingest --test sources_config` | 内置源清单的离线配置校验（见下） |
 
 `tests/sources_config.rs` 把来源清单的硬约束变成可执行断言：
@@ -427,13 +450,13 @@ cargo test -p pinfall-ingest --locked
 - `example_sources_are_documented_in_source_matrix`：每个源的 id 与地址都出现在本文 §2 的来源矩阵里，
   防止配置与文档漂移；
 - `reachable_cn_config_is_a_subset_of_example_sources`：`sources.reachable-cn.json` 是内置清单的子集；
-- `app_config_is_a_fast_rss_only_subset`：`sources.app.json` 只含 20 个 RSS，
+- `app_config_is_a_fast_rss_only_subset`：`sources.app.json` 只含 23 个 RSS，
   `timeout_secs = 5`、`concurrency = 4`、`deadline_secs = 45` 且 `retry_once = false`，
   并且每个 id 都在完整清单里（app ⊂ full）；
-- `source_inventory_matches_the_m6_2_decision`：完整清单恰好是本轮冻结的 43 个 id
-  （20 个桌面源 + 22 个 full 专用源 + GDELT），并断言：
+- `source_inventory_matches_the_m6_2_decision`：完整清单恰好是本轮冻结的 46 个 id
+  （23 个桌面源 + 22 个 full 专用源 + GDELT），并断言：
   app 是 full 子集、`thelocal.de` / `globalnews.world` / `japantoday.all` 已降级、
-  `lemonde.world` / `tagesschau.de` / `elpais.world` 未启用、
+  `lemonde.world` / `tagesschau.de` / `elpais.world` **已启用且 `lang_hint` 分别为 fr/de/es**、
   `timeout_secs = 10` / `concurrency = 8` / `deadline_secs = 600`。
 
 并发与截止的行为断言在 `crates/pinfall-pipeline/tests/pipeline.rs`：
@@ -556,9 +579,9 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
    因此 GKG 的可用条数天然小于文件记录数。
 4. **GDELT 无摘要**：`NormalizedDocument.summary` 恒为 `None`，下游必须容忍。
 5. **只有日期的 `pubDate`**：归一为当日 `00:00:00Z`（来源日期，非采集时间）。
-6. **不是主要来源全覆盖**：内置 43 个源（42 RSS + GDELT）里，BBC / Guardian / Al Jazeera /
-   DW / NYT 在当前环境不可达但**保留在清单内**（partial 跳过并记录状态，见 §2.1/§2.2）；
-   Reuters 公开 RSS 已下线，AP 无公开 RSS；29 个源在本轮沙箱**未复测**，只有来源审计记录。
+6. **不是主要来源全覆盖**：内置 46 个源（45 RSS + GDELT）里，BBC / Guardian / Al Jazeera /
+   DW / NYT / Le Monde / tagesschau / El País 在当前环境不可达但**保留在清单内**（partial 跳过并记录状态，见 §2.1/§2.2）；
+   Reuters 公开 RSS 已下线，AP 无公开 RSS；25 个源在本轮沙箱**未复测**，只有来源审计记录。
    覆盖证据逐条记在 §2，缺口记在 §2.2，不要用「内置多个源」推导成「主流媒体齐全」。
 7. **可达性有期限**：§2 的可达性列是单次实测（2026-12-12 一批；2026-12-15 除来源审计外，
    还真实采样了 euobserver / science / nature / africanews / xinhua.zh 这 5 个源，
@@ -621,7 +644,7 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
 14. **`xinhua.zh` 实测 300 条，`max_items_per_source=200` 会截断（M6.4 决定：保留 200）**：
     2026-12-15 真实采样：HTTP 200、`text/xml`、**300 条 `<item>`**；配置上限 200 时我们的
     解析器保留 200 条。这是**配置上限**，不是解析失败。保留 200 的理由：该值是整份配置的
-    单一全局值，抬到 300 会同时放大全部 43 个源的单源上限（内存、构建时间、SQLite 体积与
+    单一全局值，抬到 300 会同时放大全部 46 个源的单源上限（内存、构建时间、SQLite 体积与
     单源对热度的支配力），只为多留一个 full-only 源的约 100 条最旧条目；`xinhua.zh` 不在
     app 预设里，桌面启动路径完全不受影响。为了让截断**不再静默**，`RssSource::parse_bytes`
     在命中上限时打一条 WARN（来源 id、URL、条目总数、上限、实际保留数），日志写到
@@ -645,5 +668,27 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
     `dc_date_whitespace_is_normalized_only_inside_that_element` 断言归一的作用域。
     **仍未验证**：修复只按 2026-12-15 抓到的这一份真实响应验证，没有重新联网复采样；
     science 的其余日期形态（例如带时区偏移）未见过样本。
+17. **非英语语言层落地（M6.5）：`Lang` 扩到 `Zh/En/Fr/De/Es/Unknown`，`kw` 段升 0.3.0**：
+    - `pinfall_types::Lang` 增 `Fr/De/Es`；`Lang::from_dominant_script` 仍是「汉字 vs 拉丁」
+      两档，**不猜语种**——拉丁文本的语种只能来自来源 `lang_hint` 或关键词层的 whatlang。
+    - 采集层 `detect_lang`：汉字优先；拉丁标题改用拉丁语种提示（`fr/de/es`），
+      没有提示才按英文（与扩展前完全一致，不改变既有英文/中文源的行为）。
+    - 关键词层：`DocLang` 增 `Fr/De/Es`；whatlang allowlist 从 `[Cmn,Eng]` 扩到
+      `[Cmn,Eng,Fra,Deu,Spa]`；短于 24 字符的拉丁文本回退 `lang_hint`；混排/未知仍只跑中英两路，
+      **不让四套词干算法同时切碎同一段文本**。词干用 `rust-stemmers` 的
+      `French/German/Spanish`（已在依赖里，未新增依赖），停用词拆成
+      `assets/stopwords/{fr,de,es}.txt` 三张独立词表（不跨语种共享，否则德语冠词 `die`
+      会被英语表误伤）。法语把撇号当归一化分隔符（`l'Europe` → `l` + `Europe`），
+      德语/西语保留原文变音与重音（停用词表按 `ö/ü/ä/ß`、`á/é/í/ó/ú/ñ` 写）。
+    - 版本：关键词行为对**既有英文/中文输入**也可能改变（allowlist 扩大后 whatlang 的判定
+      边界变化），因此 `KEYWORD_VERSION` 由 `0.2.0` 升到 `0.3.0`，
+      `fixtures/heatfield.v3.sample.json`、`fixtures/heat/*.json` 与离线 cassette 全部重新生成；
+      `geo` 段不升：法/德/西文档此前不存在（拉丁脚本一律判 En），`country_matches_lang` 新增的
+      fr/de/es 分支只在新的 `Lang` 值上生效，`method_for` 对拉丁语种仍走同一分支，
+      既有输入的地理输出不变。
+    - 预算：23 源 / 4 路 / 5 秒全超时实测 **30.67 秒**（20 源 25.93 秒），压在 45 秒截止内，
+      三个源因此同时进入 app 预设。
+    - **仍未验证**：三源真实响应拿不到（TLS 握手中断），回放夹具是手工构造；三语分词只在
+      离线文本上验证，没有用真实法语/德语/西语新闻语料做关键词质量评估；Windows 真机未复测。
 
 

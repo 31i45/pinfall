@@ -1,16 +1,17 @@
-//! Pinfall 关键词层：中英分词、DF/TF-IDF 与突增（Session S3）。
+//! Pinfall 关键词层：中英法德西分词、DF/TF-IDF 与突增（Session S3）。
 //!
 //! # 流程
 //!
 //! ```text
-//! AnchoredDocument ──► 语言判定（whatlang + 字符集回退）
+//! AnchoredDocument ──► 语言判定（whatlang 中英法德西 + 字符集回退 + 来源 lang_hint）
 //!                  ──► 中文 jieba 词项 ∪ 2–4 字 n-gram
-//!                      英文词干 ∪ 相邻 2–3 词短语
+//!                      拉丁词干（英/法/德/西各自 Snowball）∪ 相邻 2–3 词短语
 //!                  ──► TF / DF / TF-IDF / 突增 ──► KeywordSet
 //! ```
 //!
 //! # 约定
 //!
+//! - 语言路由见 [`crate::lang`]：混排与未知只跑中英两路，拉丁语种之间不互相兜底。
 //! - 窗口内文档：`published_at` 落在窗口内，缺失发布时间按当前窗口处理；
 //!   基线文档：`published_at` 落在 `[start - burst_baseline_days, start)`。
 //! - `tf_idf = (tf / max_tf) * idf`，`idf = ln((N+1)/(df+1)) / ln(N+1)` ∈ `[0,1]`。

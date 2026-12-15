@@ -135,6 +135,24 @@
     },
     {
       "kind": "rss",
+      "id": "lemonde.world",
+      "url": "https://www.lemonde.fr/rss/une.xml",
+      "lang_hint": "fr"
+    },
+    {
+      "kind": "rss",
+      "id": "tagesschau.de",
+      "url": "https://www.tagesschau.de/index~rss2.xml",
+      "lang_hint": "de"
+    },
+    {
+      "kind": "rss",
+      "id": "elpais.world",
+      "url": "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada",
+      "lang_hint": "es"
+    },
+    {
+      "kind": "rss",
       "id": "xinhua.zh",
       "url": "https://www.xinhuanet.com/politics/news_politics.xml",
       "lang_hint": "zh"

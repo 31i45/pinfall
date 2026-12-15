@@ -369,3 +369,61 @@ fn live_gdelt_lastupdate_fetch() {
         .expect("联网拉取成功");
     assert!(!batch.items.is_empty(), "最新批次应至少解析出一条");
 }
+
+/// M6.5：法/德/西三源的最小回放夹具。
+///
+/// 夹具是**手工构造**的：2026-12-15 本沙箱对三个域名的 TLS 握手被对端中断，
+/// 拿不到真实响应（详见 `docs/sources.md` §8）。这里验证的是「来源语言提示 →
+/// `RawItem.lang_hint` → `NormalizedDocument.lang`」这条链路，不冒充真实抓取。
+#[test]
+fn european_language_fixtures_keep_their_lang_hint() {
+    let cases = [
+        (
+            "lemonde.world",
+            "https://www.lemonde.fr/rss/une.xml",
+            "rss/lemonde-une.xml",
+            Lang::Fr,
+            "Le Sénat adopte le budget",
+        ),
+        (
+            "tagesschau.de",
+            "https://www.tagesschau.de/index~rss2.xml",
+            "rss/tagesschau-index.xml",
+            Lang::De,
+            "Der Bundestag beschließt den Haushalt",
+        ),
+        (
+            "elpais.world",
+            "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada",
+            "rss/elpais-portada.xml",
+            Lang::Es,
+            "El Congreso aprueba el presupuesto",
+        ),
+    ];
+
+    for (id, url, path, lang, title_prefix) in cases {
+        let transport: Arc<dyn Transport> =
+            Arc::new(StaticTransport::new().insert(url, fixture(path)));
+        let source = RssSource::new(
+            SourceId::new(id).expect("合法来源标识"),
+            url::Url::parse(url).expect("合法地址"),
+            Some(lang),
+            transport,
+        );
+        let items = source
+            .fetch_raw(fixed("2020-01-01T00:00:00Z"), 50)
+            .expect("回放解析成功");
+        assert_eq!(items.len(), 2, "{id} 夹具含 2 条 item");
+        assert_eq!(items[0].lang_hint, Some(lang), "{id} 的语言提示不得丢失");
+        assert!(
+            items[0].title.starts_with(title_prefix),
+            "{id} 标题不符：{}",
+            items[0].title
+        );
+        assert!(items[0].published_at.is_some(), "{id} 的 pubDate 应被解析");
+
+        let doc =
+            normalize_item(items.into_iter().next().expect("至少一条"), None).expect("可规范化");
+        assert_eq!(doc.lang, lang, "{id} 规范化后语言不得退回英文");
+    }
+}

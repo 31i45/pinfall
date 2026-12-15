@@ -1,11 +1,13 @@
-//! 中英分词：jieba-rs（中文）与 unicode-segmentation + Snowball 词干（英文）。
+//! 分词：jieba-rs（中文）与 unicode-segmentation + Snowball 词干（英/法/德/西）。
 //!
-//! 中文候选 = jieba 词项 ∪ 词边界上的 2–4 字 n-gram；英文候选 = 词干 ∪ 相邻 2–3 词短语。
-//! 两路都先做停用词过滤，语言走向由 [`crate::lang`] 决定，混排或未知时双跑取并集。
+//! 中文候选 = jieba 词项 ∪ 词边界上的 2–4 字 n-gram；拉丁候选 = 词干 ∪ 相邻 2–3 词短语。
+//! 两路都先做停用词过滤，语言走向由 [`crate::lang`] 决定；混排或未知时只跑中英两路，
+//! 拉丁语种之间不互相兜底。
 //!
 //! n-gram 只在 jieba 词边界上生成：候选因此是「跨词组合」（如「强烈地震」），
 //! 而不是词内碎片（如「京发」），既命中未收录复合词，也不污染词表。
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use jieba_rs::Jieba;
@@ -13,7 +15,7 @@ use pinfall_types::{Lang, NormalizedDocument, normalize_title};
 use rust_stemmers::{Algorithm, Stemmer};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::lang::{DocLang, detect};
+use crate::lang::{DocLang, detect_with_hint};
 use crate::stopwords::StopWords;
 
 /// 中文词项字符数上限（n-gram 固定 2–4 字）。
@@ -21,7 +23,7 @@ const ZH_WORD_MAX_CHARS: usize = 16;
 /// 中文字符 n-gram 阶数范围。
 const ZH_NGRAM_MIN: usize = 2;
 const ZH_NGRAM_MAX: usize = 4;
-/// 英短语最大词数。
+/// 拉丁语短语最大词数。
 const EN_PHRASE_MAX: usize = 3;
 /// 语言判定采样字符数：whatlang 只需一个样本，避免长文全量扫描。
 const DETECT_SAMPLE_CHARS: usize = 512;
@@ -81,13 +83,14 @@ impl<'a> Tokenizer<'a> {
         let text = document_text(doc);
         // URL 只制造拉丁字母噪声，语言判定与分词前统一剔除。
         let cleaned = strip_urls(&text);
-        let lang = detect(sample_text(&cleaned, DETECT_SAMPLE_CHARS));
+        // 拉丁语种靠 whatlang 识别，短标题回退来源侧 `lang_hint`（法/德/西不猜）。
+        let lang = detect_with_hint(sample_text(&cleaned, DETECT_SAMPLE_CHARS), doc.lang);
         let mut terms = TermCounts::new();
         if lang.runs_zh() {
             self.collect_zh(&cleaned, &mut terms);
         }
-        if lang.runs_en() {
-            self.collect_en(&cleaned, &mut terms);
+        for latin in lang.latin_langs() {
+            self.collect_latin(&cleaned, *latin, &mut terms);
         }
         (lang, terms)
     }
@@ -150,8 +153,16 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
-    fn collect_en(&self, text: &str, out: &mut TermCounts) {
-        let stemmer = Stemmer::create(Algorithm::English);
+    /// 拉丁语分词：同一套「词干 ∪ 相邻短语」逻辑，按 `lang` 选词干算法与停用词表。
+    fn collect_latin(&self, text: &str, lang: Lang, out: &mut TermCounts) {
+        let stemmer = Stemmer::create(algorithm_for(lang));
+        // 法语的撇号是省略（`l'Europe` → `l` + `Europe`），先当分隔符；
+        // 其余语言保留原词，撇号在归一化时去掉（`government's` → `governments`）。
+        let text: Cow<'_, str> = if lang == Lang::Fr {
+            Cow::Owned(text.replace(['\'', '\u{2019}'], " "))
+        } else {
+            Cow::Borrowed(text)
+        };
         // 原始词 → 词干 id（`None` 表示被过滤）；重复词只归一化与词干化一次。
         let mut cache: HashMap<&str, Option<u32>> = HashMap::new();
         let mut stems: Vec<String> = Vec::new();
@@ -160,7 +171,7 @@ impl<'a> Tokenizer<'a> {
         let mut sequence: Vec<u32> = Vec::new();
         for raw in text.unicode_words() {
             if !cache.contains_key(raw) {
-                let value = self.stem_word(raw, &stemmer, &mut stems);
+                let value = self.stem_latin_word(raw, &stemmer, lang, &mut stems);
                 cache.insert(raw, value);
             }
             let Some(id) = cache.get(raw).copied().flatten() else {
@@ -182,7 +193,7 @@ impl<'a> Tokenizer<'a> {
         for (id, count) in word_counts.iter().enumerate() {
             if *count > 0 {
                 let entry = TermEntry {
-                    lang: Lang::En,
+                    lang,
                     tf: *count,
                     surfaces: normalized_surfaces(&surfaces[id]),
                 };
@@ -204,7 +215,7 @@ impl<'a> Tokenizer<'a> {
                 out,
                 format!("{} {}", stems[left], stems[right]),
                 TermEntry::single(
-                    Lang::En,
+                    lang,
                     run.len() as u32,
                     format!(
                         "{} {}",
@@ -230,7 +241,7 @@ impl<'a> Tokenizer<'a> {
                         stems[first as usize], stems[second as usize], stems[third as usize]
                     ),
                     TermEntry::single(
-                        Lang::En,
+                        lang,
                         run.len() as u32,
                         format!(
                             "{} {} {}",
@@ -245,9 +256,15 @@ impl<'a> Tokenizer<'a> {
     }
 
     /// 归一化、停用词过滤与词干化；命中返回词干 id，被过滤返回 `None`。
-    fn stem_word(&self, raw: &str, stemmer: &Stemmer, stems: &mut Vec<String>) -> Option<u32> {
-        let lower = normalize_en_word(raw);
-        if !plain_english_word(&lower) || self.stopwords.is_en_word(&lower) {
+    fn stem_latin_word(
+        &self,
+        raw: &str,
+        stemmer: &Stemmer,
+        lang: Lang,
+        stems: &mut Vec<String>,
+    ) -> Option<u32> {
+        let lower = normalize_latin_word(raw);
+        if !plain_latin_word(&lower) || self.stopwords.is_latin_word(lang, &lower) {
             return None;
         }
         let stem = stemmer.stem(&lower).into_owned();
@@ -332,7 +349,7 @@ fn merge_max(out: &mut TermCounts, term: String, lang: Lang, tf: u32, surface: S
 fn normalized_surfaces(counts: &BTreeMap<&str, u32>) -> Vec<(String, u32)> {
     let mut merged: BTreeMap<String, u32> = BTreeMap::new();
     for (raw, count) in counts {
-        let slot = merged.entry(normalize_en_word(raw)).or_insert(0);
+        let slot = merged.entry(normalize_latin_word(raw)).or_insert(0);
         *slot = slot.saturating_add(*count);
     }
     let mut items: Vec<(String, u32)> = merged.into_iter().collect();
@@ -382,16 +399,28 @@ fn char_offsets(run: &str, bounds: &[usize]) -> Vec<usize> {
     offsets
 }
 
-/// 小写归一化并去掉英文撇号（`government's` → `governments`），单次分配。
-fn normalize_en_word(raw: &str) -> String {
+/// 小写归一化并去掉撇号（`government's` → `governments`），单次分配。
+fn normalize_latin_word(raw: &str) -> String {
     raw.chars()
         .filter(|ch| *ch != '\'' && *ch != '\u{2019}')
         .flat_map(char::to_lowercase)
         .collect()
 }
 
-/// 只接受以字母为主体、含至少两个字母的英文词；纯数字、单位与混合编号被丢弃。
-fn plain_english_word(token: &str) -> bool {
+/// 语种对应的 Snowball 词干算法；中文不参与拉丁分词，按英文兜底。
+fn algorithm_for(lang: Lang) -> Algorithm {
+    match lang {
+        Lang::Fr => Algorithm::French,
+        Lang::De => Algorithm::German,
+        Lang::Es => Algorithm::Spanish,
+        Lang::En | Lang::Zh | Lang::Unknown => Algorithm::English,
+    }
+}
+
+/// 只接受以字母为主体、含至少两个字母的词；纯数字、单位与混合编号被丢弃。
+///
+/// 字母判定用 `is_alphabetic`，因此德语变音、法语重音与西班牙语 ñ 都算字母。
+fn plain_latin_word(token: &str) -> bool {
     let mut letters = 0usize;
     let mut digits = 0usize;
     for ch in token.chars() {
@@ -462,8 +491,8 @@ mod tests {
         Tokenizer::new(STOPWORDS.get_or_init(StopWords::embedded), 3)
     }
 
-    fn terms_of(text: &str) -> TermCounts {
-        let doc = NormalizedDocument {
+    fn document(text: &str) -> NormalizedDocument {
+        NormalizedDocument {
             id: pinfall_types::DocId::from_url(text),
             source: pinfall_types::SourceId::new("test.feed").expect("合法来源"),
             publisher: None,
@@ -475,7 +504,17 @@ mod tests {
             fetched_at: chrono::Utc::now(),
             lang: Lang::Unknown,
             geo_hints: Vec::new(),
-        };
+        }
+    }
+
+    fn terms_of(text: &str) -> TermCounts {
+        tokenizer().document_terms(&document(text)).1
+    }
+
+    /// 带来源语言提示的分词：短标题依赖 `lang_hint` 才能落到法/德/西分词器。
+    fn terms_of_lang(text: &str, lang: Lang) -> TermCounts {
+        let mut doc = document(text);
+        doc.lang = lang;
         tokenizer().document_terms(&doc).1
     }
 
@@ -576,5 +615,84 @@ mod tests {
         for expected in ["地震", "预警", "东京", "日本"] {
             assert!(terms.contains_key(expected), "{expected} 缺失：{terms:?}");
         }
+    }
+
+    #[test]
+    fn french_terms_use_french_stemming_and_stopwords() {
+        let terms = terms_of_lang("Le Sénat adopte le budget après les débats", Lang::Fr);
+        assert!(terms.contains_key("sénat"), "{terms:?}");
+        assert!(terms.contains_key("budget"), "{terms:?}");
+        assert!(terms.contains_key("adopt"), "{terms:?}");
+        assert!(terms.contains_key("débat"), "{terms:?}");
+        assert!(!terms.contains_key("le"), "{terms:?}");
+        assert!(!terms.contains_key("les"), "{terms:?}");
+        assert!(!terms.contains_key("après"), "{terms:?}");
+        assert!(
+            terms.values().all(|entry| entry.lang == Lang::Fr),
+            "法语词项必须标 Lang::Fr：{terms:?}"
+        );
+    }
+
+    #[test]
+    fn french_elision_splits_words_instead_of_gluing_them() {
+        let terms = terms_of_lang("L'Europe et l'Asie se réunissent", Lang::Fr);
+        assert!(terms.contains_key("europ"), "{terms:?}");
+        assert!(terms.contains_key("asi"), "{terms:?}");
+        assert!(!terms.contains_key("leurope"), "{terms:?}");
+        assert!(!terms.contains_key("et"), "{terms:?}");
+    }
+
+    #[test]
+    fn german_terms_use_german_stemming_and_stopwords() {
+        let terms = terms_of_lang(
+            "Der Bundestag beschließt den Haushalt nach langen Verhandlungen",
+            Lang::De,
+        );
+        assert!(terms.contains_key("bundestag"), "{terms:?}");
+        assert!(terms.contains_key("haushalt"), "{terms:?}");
+        assert!(!terms.contains_key("der"), "{terms:?}");
+        assert!(!terms.contains_key("den"), "{terms:?}");
+        assert!(!terms.contains_key("nach"), "{terms:?}");
+        assert!(
+            terms.values().all(|entry| entry.lang == Lang::De),
+            "德语词项必须标 Lang::De：{terms:?}"
+        );
+    }
+
+    #[test]
+    fn spanish_terms_use_spanish_stemming_and_stopwords() {
+        let terms = terms_of_lang(
+            "El Congreso aprueba el presupuesto tras largas negociaciones",
+            Lang::Es,
+        );
+        assert!(terms.contains_key("congres"), "{terms:?}");
+        assert!(terms.contains_key("presupuest"), "{terms:?}");
+        assert!(!terms.contains_key("el"), "{terms:?}");
+        assert!(!terms.contains_key("tras"), "{terms:?}");
+        assert!(
+            terms.values().all(|entry| entry.lang == Lang::Es),
+            "西语词项必须标 Lang::Es：{terms:?}"
+        );
+    }
+
+    #[test]
+    fn latin_source_hint_selects_the_tokenizer_for_short_titles() {
+        // 同一段短标题：来源提示决定词干算法，三语结果互不相同且都带正确语种。
+        let fr = terms_of_lang("Budget 2027", Lang::Fr);
+        let de = terms_of_lang("Budget 2027", Lang::De);
+        let en = terms_of_lang("Budget 2027", Lang::En);
+        assert!(fr.values().all(|entry| entry.lang == Lang::Fr), "{fr:?}");
+        assert!(de.values().all(|entry| entry.lang == Lang::De), "{de:?}");
+        assert!(en.values().all(|entry| entry.lang == Lang::En), "{en:?}");
+    }
+
+    #[test]
+    fn unknown_latin_text_still_runs_english_only() {
+        let terms = terms_of_lang("Tokyo earthquake tsunami warning", Lang::Unknown);
+        assert!(
+            terms.values().all(|entry| entry.lang == Lang::En),
+            "未知语言只跑英文分词，不得同时套四套词干：{terms:?}"
+        );
+        assert!(terms.contains_key("earthquak"), "{terms:?}");
     }
 }

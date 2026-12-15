@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 手工构造的最小 RSS 2.0 样本，不是真实抓取。
+     2026-12-15 本沙箱对 feeds.elpais.com 的 TLS 握手被对端中断（curl: (35) unexpected eof），
+     无法录制真实响应；本文件只用于验证「西语源 → lang_hint=es → 西语分词」这条链路。
+     它不代表 El País 的当前 feed 结构，联网复测后应替换为真实录制。 -->
+<rss version="2.0" xml:lang="es">
+  <channel>
+    <title>El País - Portada</title>
+    <link>https://elpais.com/</link>
+    <description>Últimas noticias</description>
+    <language>es</language>
+    <item>
+      <title>El Congreso aprueba el presupuesto tras largas negociaciones</title>
+      <link>https://elpais.com/espana/2026-12-15/el-congreso-aprueba-el-presupuesto.html</link>
+      <description><![CDATA[<p>El Congreso de los Diputados ha aprobado el presupuesto general del Estado.</p>]]></description>
+      <pubDate>Mon, 15 Dec 2026 05:05:00 +0000</pubDate>
+      <guid isPermaLink="true">https://elpais.com/espana/2026-12-15/el-congreso-aprueba-el-presupuesto.html</guid>
+    </item>
+    <item>
+      <title>Una sequía histórica amenaza la cosecha en Andalucía</title>
+      <link>https://elpais.com/clima-y-medio-ambiente/2026-12-15/sequia-andalucia-cosecha.html</link>
+      <description><![CDATA[<p>Los embalses de la cuenca del Guadalquivir se encuentran al 20 % de su capacidad.</p>]]></description>
+      <pubDate>Mon, 15 Dec 2026 04:30:00 +0000</pubDate>
+      <guid isPermaLink="true">https://elpais.com/clima-y-medio-ambiente/2026-12-15/sequia-andalucia-cosecha.html</guid>
+    </item>
+  </channel>
+</rss>

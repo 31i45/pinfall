@@ -21,9 +21,11 @@ const DEFAULT_SOURCES: &str = include_str!("../../../fixtures/ingest/sources.exa
 
 /// 桌面默认采集配置：20 个可达 RSS，4 路并发、5 秒超时且不重试，避免启动被 GDELT 全天批次拖住。
 ///
-/// 预算：20 个源 / 4 路 = 5 批，每批最多 5 秒，加上全局 4 QPS 排队（19 × 250ms），
-/// 最坏约 30 秒，压在采集层 45 秒全局截止内；桌面父进程另有 60 秒 kill 兜底，
+/// 预算：23 个源 / 4 路 = 6 批，每批最多 5 秒，加上全局 4 QPS 排队（22 × 250ms），
+/// 最坏约 31 秒，压在采集层 45 秒全局截止内；桌面父进程另有 60 秒 kill 兜底，
 /// 截止与 kill 之间留出构建 partial 并落库的窗口（见 `pinfall-app` 的 `refresh::BUDGET`）。
+/// 2026-12-15 用 23 个 TEST-NET 地址模拟「全部超时」实测 30.67 秒（20 源同法 25.93 秒），
+/// 见 `docs/sources.md` §2 覆盖边界。
 const APP_SOURCES: &str = include_str!("../../../fixtures/ingest/sources.app.json");
 
 /// 从采集配置装配一条完整的线上流水线。
@@ -91,6 +93,7 @@ fn load_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pinfall_types::Lang;
 
     #[test]
     fn embedded_default_sources_are_valid() {
@@ -105,7 +108,7 @@ mod tests {
         assert!(!config.retry_once, "桌面默认不应重试不可达来源");
         assert_eq!(
             config.timeout_secs, 5,
-            "20 个源 × 5 秒、4 路并发必须压在 45 秒采集截止内（父进程 60 秒 kill 兜底）"
+            "23 个源 × 5 秒、4 路并发必须压在 45 秒采集截止内（父进程 60 秒 kill 兜底）"
         );
         assert_eq!(config.concurrency, 4, "桌面预设 4 路并发");
         assert_eq!(config.deadline_secs, 45, "桌面预设 45 秒全局截止");
@@ -115,7 +118,7 @@ mod tests {
                 .all(|source| matches!(source, pinfall_ingest::SourceConfig::Rss { .. })),
             "桌面默认只使用 RSS，避免 GDELT 全天批次拖慢启动"
         );
-        assert_eq!(config.enabled_sources().count(), 20, "桌面默认覆盖 20 个源");
+        assert_eq!(config.enabled_sources().count(), 23, "桌面默认覆盖 23 个源");
         let ids = config
             .enabled_sources()
             .map(|source| source.id())
@@ -143,12 +146,15 @@ mod tests {
                 "thenational.ae",
                 "africanews",
                 "arstechnica",
+                "lemonde.world",
+                "tagesschau.de",
+                "elpais.world",
             ]
         );
     }
 
     #[test]
-    fn embedded_full_sources_cover_43_feeds_and_keep_gdelt() {
+    fn embedded_full_sources_cover_46_feeds_and_keep_gdelt() {
         let config = IngestConfig::from_json(DEFAULT_SOURCES).expect("内嵌完整采集配置必须可解析");
         assert!(!config.retry_once, "完整清单也不重试");
         assert_eq!(config.timeout_secs, 10, "完整清单用 10 秒超时");
@@ -156,8 +162,8 @@ mod tests {
         assert_eq!(config.deadline_secs, 600, "完整清单给 GDELT 留足 10 分钟");
         assert_eq!(
             config.enabled_sources().count(),
-            43,
-            "完整清单共 43 个源（42 RSS + GDELT）"
+            46,
+            "完整清单共 46 个源（45 RSS + GDELT）"
         );
         let ids = config
             .enabled_sources()
@@ -203,8 +209,14 @@ mod tests {
             "nature",
             "stat",
             "who.news",
+            "lemonde.world",
+            "tagesschau.de",
+            "elpais.world",
         ] {
-            assert!(ids.contains(&added), "完整清单缺少 M6.2 新增来源 {added}");
+            assert!(
+                ids.contains(&added),
+                "完整清单缺少 M6.2/M6.5 新增来源 {added}"
+            );
         }
         for dropped in ["thelocal.de", "globalnews.world", "japantoday.all"] {
             assert!(
@@ -212,11 +224,22 @@ mod tests {
                 "{dropped} 已按重要性降级，不再进入完整清单"
             );
         }
-        for deferred in ["lemonde.world", "tagesschau.de", "elpais.world"] {
-            assert!(
-                !ids.contains(&deferred),
-                "{deferred} 要等 Lang 扩展，当前不得启用"
-            );
+        // M6.5：Lang 扩展后三个非英语源必须真正启用，且语言提示与来源语种一致。
+        for (id, lang) in [
+            ("lemonde.world", Lang::Fr),
+            ("tagesschau.de", Lang::De),
+            ("elpais.world", Lang::Es),
+        ] {
+            let source = config
+                .enabled_sources()
+                .find(|source| source.id() == id)
+                .unwrap_or_else(|| panic!("{id} 应在完整清单里"));
+            match source {
+                pinfall_ingest::SourceConfig::Rss { lang_hint, .. } => {
+                    assert_eq!(*lang_hint, Some(lang), "{id} 的 lang_hint 必须是 {lang:?}")
+                }
+                other => panic!("{id} 应是 RSS 源：{other:?}"),
+            }
         }
         assert!(ids.contains(&"gdelt.gkg"), "完整清单必须保留 GDELT GKG");
         assert_eq!(

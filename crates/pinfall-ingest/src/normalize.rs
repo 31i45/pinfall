@@ -14,16 +14,29 @@ pub fn normalize_text(raw: &str) -> String {
     normalize_title(&html_to_text(raw))
 }
 
-/// 语言判定：优先看文本自身字符构成，判不出来才退回来源侧提示。
+/// 语言判定：先看文本自身字符构成，拉丁文本再退回来源侧提示。
+///
+/// 汉字优先：标题含汉字即判中文，来源提示不覆盖。拉丁字母只能说明「不是中文」，
+/// 无法区分英/法/德/西，因此拉丁文本一律用来源 `lang_hint`（提示为拉丁语种时），
+/// 没有提示才按英文——不靠猜语种。
 pub fn detect_lang(title: &str, summary: Option<&str>, hint: Option<Lang>) -> Lang {
+    let latin_hint = hint.filter(|lang| lang.is_latin_script());
     let detected = Lang::from_dominant_script(title);
     if detected != Lang::Unknown {
-        return detected;
+        return if detected == Lang::En {
+            latin_hint.unwrap_or(Lang::En)
+        } else {
+            detected
+        };
     }
     if let Some(summary) = summary {
         let detected = Lang::from_dominant_script(summary);
         if detected != Lang::Unknown {
-            return detected;
+            return if detected == Lang::En {
+                latin_hint.unwrap_or(Lang::En)
+            } else {
+                detected
+            };
         }
     }
     hint.unwrap_or(Lang::Unknown)
@@ -134,6 +147,31 @@ mod tests {
     fn falls_back_to_source_language_hint() {
         let mut item = raw_item("2026 123", "https://example.com/a");
         item.lang_hint = Some(Lang::Zh);
+        let doc = normalize_item(item, None).expect("合法条目");
+        assert_eq!(doc.lang, Lang::Zh);
+    }
+
+    #[test]
+    fn latin_titles_take_the_source_language_hint() {
+        // 拉丁字母无法区分英/法/德/西：来源提示是唯一依据，不猜。
+        for (hint, expected) in [
+            (Lang::Fr, Lang::Fr),
+            (Lang::De, Lang::De),
+            (Lang::Es, Lang::Es),
+        ] {
+            let mut item = raw_item("Le budget adopté", "https://example.com/a");
+            item.lang_hint = Some(hint);
+            let doc = normalize_item(item, None).expect("合法条目");
+            assert_eq!(doc.lang, expected);
+        }
+        // 没有拉丁语种提示时保持旧行为（英文）。
+        let mut item = raw_item("Tokyo quake", "https://example.com/a");
+        item.lang_hint = Some(Lang::Zh);
+        let doc = normalize_item(item, None).expect("合法条目");
+        assert_eq!(doc.lang, Lang::En);
+        // 汉字优先：中文标题不被法语提示覆盖。
+        let mut item = raw_item("法国参议院通过预算", "https://example.com/a");
+        item.lang_hint = Some(Lang::Fr);
         let doc = normalize_item(item, None).expect("合法条目");
         assert_eq!(doc.lang, Lang::Zh);
     }

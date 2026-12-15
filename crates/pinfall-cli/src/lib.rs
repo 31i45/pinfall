@@ -128,10 +128,10 @@ pub enum Command {
 /// `--live` 的采集清单预设。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum SourcePreset {
-    /// 完整内置清单：42 个 RSS + GDELT GKG（共 43 个），10 秒超时、8 路并发、
+    /// 完整内置清单：45 个 RSS + GDELT GKG（共 46 个），10 秒超时、8 路并发、
     /// `deadline_secs=600`、不重试、单源失败不中止；按日窗口会下载当天全部批次。
     Full,
-    /// 桌面默认：20 个 RSS，5 秒超时、4 路并发、45 秒采集截止、不重试、不含 GDELT。
+    /// 桌面默认：23 个 RSS，5 秒超时、4 路并发、45 秒采集截止、不重试、不含 GDELT。
     /// （桌面父进程另有 60 秒 kill 兜底，见 `pinfall-app` 的 `refresh::BUDGET`。）
     App,
 }

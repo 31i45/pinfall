@@ -534,22 +534,23 @@ X11 与 Wayland 两种会话的差异。
 
 ## 14. 来源结论（M6.2 修订）
 
-**结论（2026-12-15，M6.2）：桌面 20 源、完整清单 43 源（42 RSS + GDELT）；
+**结论（2026-12-15，M6.5 修订）：桌面 23 源、完整清单 46 源（45 RSS + GDELT）；
 有界并发 4 路 / 8 路 + 全局截止已落地。源的存在性优先于当前网络可达性。**
 审计口径「8 源最小可信 / 15 源需并发」已写进 [sources.md](sources.md) §2；
-本轮 app 从 8 源直接到 20 源，是因为并发 + 截止把最坏耗时压回预算内。
+M6.2 把 app 从 8 源直接到 20 源，M6.5 再加 3 个非英语源到 23 源，
+两次都是因为并发 + 截止把最坏耗时压回预算内。
 
 | 项 | 事实 | 证据 |
 |---|---|---|
-| 完整清单数量 | 43 个：42 个 RSS（3 中文 + 39 英文/国际）+ 1 个开放数据源（GDELT GKG） | [sources.md](sources.md) §2 |
-| 桌面预设数量 | 20 个 RSS（BBC、Guardian、NPR、Al Jazeera、France 24、DW、RFI、CBC、SBS、UN News、CNA、韩联社、The Hindu、人民网、中国新闻网、新华网英文、CGTN、The National、Africanews、Ars Technica），5 秒超时、4 路并发、不重试、不含 GDELT；**app ⊂ full 有断言** | 同上，§2；`fixtures/ingest/sources.app.json`；`sources_config.rs` |
-| 可达（有实测） | 9 个：人民网、中国新闻网、新华网英文、新华网时政、CGTN、NPR、France 24、UN News、GDELT | 同上，2026-12-12 单次实测 |
-| 未复测 | 29 个（只有来源审计记录） | 同上，标注「未复测」 |
-| 当前环境不可达但保留 | 5 个：BBC、Guardian、Al Jazeera、DW、NYT（有公开地址、无夹具；partial 跳过并记录状态） | 同上，§2.2 |
+| 完整清单数量 | 46 个：45 个 RSS（3 中文 + 37 英文/国际 + 3 法/德/西）+ 1 个开放数据源（GDELT GKG） | [sources.md](sources.md) §2 |
+| 桌面预设数量 | 23 个 RSS（M6.2 的 20 个 + M6.5 的 Le Monde、tagesschau、El País），5 秒超时、4 路并发、不重试、不含 GDELT；**app ⊂ full 有断言** | 同上，§2；`fixtures/ingest/sources.app.json`；`sources_config.rs` |
+| 可达（有实测） | 13 个：人民网、中国新闻网、新华网英文、新华网时政、CGTN、NPR、France 24、UN News、GDELT（2026-12-12）；euobserver、science、nature、africanews（2026-12-15 真实采样） | 同上，§2 健康状态列 |
+| 未复测 | 25 个（只有来源审计记录） | 同上，标注「未复测」 |
+| 当前环境不可达但保留 | 8 个：BBC、Guardian、Al Jazeera、DW、NYT（直连超时）与 Le Monde、tagesschau、El País（TLS 握手中断），partial 跳过并记录状态 | 同上，§2.1/§2.2 |
 | 按重要性降级 | 3 个：The Local Germany、Global News、Japan Today（与网络无关） | 同上，§2.2 |
-| 暂缓（等 Lang 扩展） | 3 个：Le Monde（fr）、tagesschau（de）、El País（es）——当前 `Lang` 只有 Zh/En/Unknown，不许写 `lang_hint=en` 糊过去 | 同上，§2.2 |
+| 非英语源（M6.5 已启用） | 3 个：Le Monde（fr）、tagesschau（de）、El País（es）——`Lang` 已扩到 Fr/De/Es，`lang_hint` 如实标注，`kw` 段升 0.3.0 | 同上，§2.2、§8 第 17 条 |
 | 覆盖口径 | **不是主要来源全覆盖，也不是全球覆盖**：Reuters 公开 RSS 已下线、AP 无公开 RSS | 同上，§2.2、§8 第 6 条 |
-| 容量口径 | 20 源 / 4 路全部失败的实测 **25.92 秒**（TEST-NET 地址，2026-12-15）；43 源 / 8 路同一方法 **31.18 秒**。旧串行数据（8 源 40.18 秒、11 源 55.20 秒）作为历史保留 | 同上，§2「覆盖边界」与 §8 第 11 条 |
+| 容量口径 | 20 源 / 4 路全部失败的实测 **25.92 秒**、23 源 / 4 路 **30.67 秒**（TEST-NET 地址，2026-12-15）；43 源 / 8 路同一方法 **31.18 秒**。旧串行数据（8 源 40.18 秒、11 源 55.20 秒）作为历史保留 | 同上，§2「覆盖边界」与 §8 第 11、17 条 |
 | 桌面可用源数可见性 | **已做（M6.3）**：顶栏 `N/M 源可用`，数据来自 `<db>.sources.json` 结构化旁车文件；部分失败可悬浮查看逐源原因；demo/旧库/无文件时不显示 | 同上，§8 第 10 条 |
 
 **两条「可达但不纳入」的记录**（均在 `sources.md` §2.2，理由不是可达性）：

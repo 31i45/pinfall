@@ -611,6 +611,9 @@ impl GazetteerAnchorer {
         match lang {
             Lang::En => primary.starts_with("en"),
             Lang::Zh => primary.starts_with("zh") || primary == "cmn" || primary == "yue",
+            Lang::Fr => primary.starts_with("fr"),
+            Lang::De => primary.starts_with("de"),
+            Lang::Es => primary.starts_with("es"),
             Lang::Unknown => false,
         }
     }
@@ -1040,8 +1043,10 @@ fn city_resolution(city: u32, methods: &BTreeMap<u32, Method>, ambiguous: bool) 
 fn method_for(kind: u8, alias_lang: u8, doc_lang: Lang) -> Method {
     match kind {
         ALIAS_CANONICAL_EN | ALIAS_CANONICAL_ZH => {
+            // 地名库只有英文（拉丁转写）与中文两套规范别名；法/德/西文档使用的仍是
+            // 拉丁别名表，因此与英文同样判 ExactAlias，和 `Lang` 扩展前的行为一致。
             let same_language = match doc_lang {
-                Lang::En => alias_lang == LANG_EN,
+                Lang::En | Lang::Fr | Lang::De | Lang::Es => alias_lang == LANG_EN,
                 Lang::Zh => alias_lang == LANG_ZH,
                 Lang::Unknown => true,
             };

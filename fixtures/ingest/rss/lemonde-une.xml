@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 手工构造的最小 RSS 2.0 样本，不是真实抓取。
+     2026-12-15 本沙箱对 lemonde.fr 的 TLS 握手被对端中断（curl: (35) unexpected eof），
+     无法录制真实响应；本文件只用于验证「法语源 → lang_hint=fr → 法语分词」这条链路。
+     它不代表 Le Monde 的当前 feed 结构，联网复测后应替换为真实录制。 -->
+<rss version="2.0" xml:lang="fr">
+  <channel>
+    <title>Le Monde - Une</title>
+    <link>https://www.lemonde.fr/</link>
+    <description>Actualités à la une</description>
+    <language>fr</language>
+    <item>
+      <title>Le Sénat adopte le budget après un débat tendu</title>
+      <link>https://www.lemonde.fr/politique/article/2026/12/15/le-senat-adopte-le-budget_0000001_0000001.html</link>
+      <description><![CDATA[<p>Les sénateurs ont voté le projet de budget après de longues négociations.</p>]]></description>
+      <pubDate>Mon, 15 Dec 2026 03:10:00 +0000</pubDate>
+      <guid isPermaLink="true">https://www.lemonde.fr/politique/article/2026/12/15/le-senat-adopte-le-budget_0000001_0000001.html</guid>
+    </item>
+    <item>
+      <title>L'Europe face à la sécheresse : les agriculteurs manifestent</title>
+      <link>https://www.lemonde.fr/planete/article/2026/12/15/europe-secheresse-agriculteurs_0000002_0000002.html</link>
+      <description><![CDATA[<p>Des milliers d'agriculteurs se sont rassemblés à Bruxelles.</p>]]></description>
+      <pubDate>Mon, 15 Dec 2026 02:40:00 +0000</pubDate>
+      <guid isPermaLink="true">https://www.lemonde.fr/planete/article/2026/12/15/europe-secheresse-agriculteurs_0000002_0000002.html</guid>
+    </item>
+  </channel>
+</rss>

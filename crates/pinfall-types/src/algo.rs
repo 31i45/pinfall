@@ -9,7 +9,7 @@ pub const HEAT_VERSION: &str = "0.4.0";
 /// 地理锚定版本。
 pub const GEO_VERSION: &str = "0.3.0";
 /// 关键词抽取版本。
-pub const KEYWORD_VERSION: &str = "0.2.0";
+pub const KEYWORD_VERSION: &str = "0.3.0";
 /// 采集与规范化（含发布者身份与时间质量）版本。
 pub const SOURCE_VERSION: &str = "0.1.0";
 
@@ -83,7 +83,7 @@ mod tests {
     fn current_roundtrips_through_text() {
         let version = AlgoVersion::current();
         let text = version.to_string();
-        assert_eq!(text, "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0");
+        assert_eq!(text, "heat-0.4.0+geo-0.3.0+kw-0.3.0+src-0.1.0");
         assert_eq!(AlgoVersion::parse(&text).expect("可解析"), version);
     }
 

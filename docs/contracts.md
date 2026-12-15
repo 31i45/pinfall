@@ -22,7 +22,7 @@
 | 模块 | 内容 |
 |---|---|
 | `ids` | `DocId`、`SourceId`、`PublisherId`、`CountryCode`、`CityId`、`PlaceId` |
-| `lang` | `Lang`（Zh/En/Unknown）与脚本判定 |
+| `lang` | `Lang`（Zh/En/Fr/De/Es/Unknown）与脚本判定（只分汉字/拉丁，不猜语种） |
 | `time` | `Granularity`、`Window`（UTC、左闭右开） |
 | `text` | `nfc`、`collapse_whitespace`、`normalize_title` |
 | `item` | `RawItem`、`NormalizedDocument`、`TimeQuality`、`PlaceMention`（含 `country_conflict`）、`AnchoredDocument`、`AnchorMethod`、`GeoHint`（含 `country`） |
@@ -181,6 +181,12 @@ pub struct CellBaseline {
 - **M2.3**：`geo` 段由 `0.2.0` 升到 `0.3.0`（地理置信度分级、国家码、上卷与中文边界），
   `hint_radius_km` 由死字段变成锚定器实际使用的半径（默认 50 km）。旧快照同样被四段版本校验
   显式拒绝，旧库仍需重建。
+- **M6.5**：`kw` 段由 `0.2.0` 升到 `0.3.0`。原因：`Lang` 增 `Fr/De/Es`，关键词层按语种选
+  Snowball 词干与独立停用词表，whatlang allowlist 由中英扩到中英法德西，**既有英文/中文输入的
+  分词边界也可能变化**（短文本判定与 allowlist 边界），所以必须升关键词段。
+  `fixtures/heatfield.v3.sample.json`、`fixtures/heat/*.json` 与离线 cassette 由生成器重建；
+  `geo` 段不升：拉丁脚本此前一律判 `En`，法/德/西文档不存在，新增分支只在新的 `Lang` 值上生效，
+  既有输入的地理输出不变。旧库仍需 `pinfall clear --yes` 后重建。
 
 ## 4. 关键词与中间结构
 
@@ -195,6 +201,11 @@ pub struct KeywordSet { window, keywords, place_tf }
   逐地点 TF，按 `PlaceId` 升序；历史基线文档不得计入。它不进入 `HeatField` JSON。
   S4 的 `concentration_raw` 使用这些局部词频的 Top1 占比；缺少局部统计时才退回来源集中度，
   禁止用关键词全局 TF 冒充地点局部 TF。
+- 关键词的语言路由（M6.5）：`Lang::Zh/En/Fr/De/Es` 各有一个分词器；`Mixed` 与 `Unknown` 只跑
+  中英两路（**不让多套拉丁词干同时切碎同一段文本**）。拉丁语种先由 whatlang（allowlist
+  中英法德西）判定，短于 24 字符或不可靠时回退 `NormalizedDocument.lang`（即来源 `lang_hint`），
+  仍无法判定才按英文。`Lang::from_dominant_script` 只分「汉字/拉丁」，**不得**用它猜
+  法/德/西——语种必须显式给出。词项的 `lang` 由产生它的分词器决定。
 
 文档流：
 

@@ -1677,6 +1677,9 @@ fn lang_slug(lang: Lang) -> &'static str {
     match lang {
         Lang::Zh => "zh",
         Lang::En => "en",
+        Lang::Fr => "fr",
+        Lang::De => "de",
+        Lang::Es => "es",
         Lang::Unknown => "unknown",
     }
 }
