@@ -3,7 +3,12 @@
 `pinfall` 是 Pinfall 流水线与存储层的命令行入口。它把采集、规范化、地点锚定、
 关键词、热度与快照串成一条可复现的链路，并提供查询、回放与导出。
 
-本文档对应当前实现（Session S8）。契约细节见 [contracts.md](contracts.md)。
+**发布形态只有一个 exe**：CLI 由 `pinfall-app.exe` 提供。参数里出现已知子命令
+（`collect`/`build`/`export`/`replay`/`diff`/`bench`/`clear`）时，同一个进程在创建
+窗口之前转入 CLI 分派；采集子进程由 GUI 用 `--internal-cli` 重新执行自身。
+`pinfall-cli` crate 仍是这套 CLI 的实现（lib + 独立二进制），供开发与测试使用。
+
+本文档对应当前实现（Session S8 + M5.1 单 exe）。契约细节见 [contracts.md](contracts.md)。
 
 ## 1. 边界与设计约束
 
@@ -19,13 +24,17 @@
 ## 2. 构建与运行
 
 ```powershell
-# 开发期直接运行
-cargo run -p pinfall-cli -- --db data/pinfall.sqlite build --window day
+# 开发期直接运行（单 exe 的 CLI 分派）
+cargo run -p pinfall-app -- build --window day --db data/pinfall.sqlite
 
-# 或者构建二进制
-cargo build -p pinfall-cli --release
-./target/release/pinfall --db data/pinfall.sqlite build --window day
+# 或者构建发布 exe
+cargo build -p pinfall-app --release
+./target/release/pinfall-app.exe build --window day --db data/pinfall.sqlite
 ```
+
+子命令必须写在最前：`pinfall-app.exe <子命令> ...`。全局参数（`--db`/`--log-dir`/`--verbose`）
+可以放在子命令之后；如果把全局参数放在最前，进程会按 GUI 启动（GUI 的 `--db` 语义是
+「打开这个库」，两者不要混用）。
 
 全局参数：
 
@@ -42,6 +51,8 @@ cargo build -p pinfall-cli --release
 一代；单次进程运行中不按大小切分。目录创建或轮替失败会使命令显式失败，不会静默放弃文件日志。
 
 ## 3. 命令总览
+
+下文的 `pinfall` 指单 exe 的 CLI 形态：终端里写成 `pinfall-app.exe <子命令> ...`。
 
 ```text
 pinfall collect  [--since <RFC3339>] [--limit N] [--offline | --cassette <file> | --live [--sources-preset app|full]]
@@ -194,7 +205,7 @@ iterations=10 min_ms=... mean_ms=... max_ms=... digest=<sha256>
 ### 3.7 `clear`
 
 ```powershell
-pinfall --db data/pinfall.sqlite --log-dir data/logs clear --yes
+pinfall clear --yes --db data/pinfall.sqlite --log-dir data/logs
 ```
 
 关闭正在使用该数据库的桌面应用与其他 CLI 后，此命令永久删除：
@@ -388,18 +399,18 @@ data/
 
 ```powershell
 # 1. 离线构建一日窗口
-pinfall --db data/pinfall.sqlite build --window day
+pinfall build --window day --db data/pinfall.sqlite
 
 # 2. 导出全部产物（先建目录；非目录路径会被视为完整文件名）
 New-Item -ItemType Directory -Force data/out | Out-Null
-pinfall --db data/pinfall.sqlite export --format heatfield --out data/out
-pinfall --db data/pinfall.sqlite export --format json      --out data/out
-pinfall --db data/pinfall.sqlite export --format csv       --out data/out
-pinfall --db data/pinfall.sqlite export --format png       --out data/out
+pinfall export --format heatfield --out data/out --db data/pinfall.sqlite
+pinfall export --format json      --out data/out --db data/pinfall.sqlite
+pinfall export --format csv       --out data/out --db data/pinfall.sqlite
+pinfall export --format png       --out data/out --db data/pinfall.sqlite
 
 # 3. 回放并校验字节级确定性
-pinfall --db data/pinfall.sqlite replay --from day:2026-12-10 --to day:2026-12-11
+pinfall replay --from day:2026-12-10 --to day:2026-12-11 --db data/pinfall.sqlite
 
 # 4. 基准
-pinfall --db data/pinfall.sqlite bench --iterations 20
+pinfall bench --iterations 20 --db data/pinfall.sqlite
 ```

@@ -1,9 +1,9 @@
 //! 默认实时模式的采集引导。
 //!
-//! 桌面壳不直接实现采集；它调用同目录的 `pinfall-cli.exe` 把当前日窗口写进
-//! `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`。构建在后台线程里进行：有快照时界面
-//! 先出图再刷新，没有快照时才显示加载层。采集进程可取消、有 45 秒总预算；失败绝不
-//! 退回演示数据。
+//! 桌面壳不直接实现采集；它用 `--internal-cli` **重新执行自身**，把当前日窗口写进
+//! `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`（发布包只有一个 exe，CLI 由同一进程的
+//! 参数分派提供）。构建在后台线程里进行：有快照时界面先出图再刷新，没有快照时才显示
+//! 加载层。采集进程可取消、有 45 秒总预算；失败绝不退回演示数据。
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -85,31 +85,16 @@ pub fn default_live_db_path() -> PathBuf {
     base.join("Pinfall").join("pinfall-live.sqlite")
 }
 
-/// 找到与当前 GUI 同目录的 CLI。发布包必须同时携带两个 EXE。
-fn cli_binary() -> Result<PathBuf, String> {
-    let executable =
-        std::env::current_exe().map_err(|error| format!("无法定位当前程序：{error}"))?;
-    let directory = executable
-        .parent()
-        .ok_or_else(|| "当前程序没有父目录".to_owned())?;
-    let name = if cfg!(windows) {
-        "pinfall-cli.exe"
-    } else {
-        "pinfall-cli"
-    };
-    let candidate = directory.join(name);
-    if candidate.is_file() {
-        Ok(candidate)
-    } else {
-        Err(format!(
-            "未找到 {}；请使用发布包，或先运行 cargo build -p pinfall-cli",
-            candidate.display()
-        ))
-    }
+/// 采集子进程就是当前可执行文件：同一个 exe 以 `--internal-cli` 重新进入 CLI。
+///
+/// 不再查找同目录的 `pinfall-cli.exe`：单 exe 发布包里没有第二个文件，
+/// 而 `current_exe()` 在任何安装方式（portable/解压/任意工作目录）下都成立。
+fn self_binary() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|error| format!("无法定位当前程序：{error}"))
 }
 
 fn build_live(db: &Path, cancel: &AtomicBool) -> Result<(), LiveFailure> {
-    let cli = cli_binary().map_err(LiveFailure::Failed)?;
+    let cli = self_binary().map_err(LiveFailure::Failed)?;
     if let Some(parent) = db.parent() {
         std::fs::create_dir_all(parent).map_err(|error| {
             LiveFailure::Failed(format!("无法创建数据目录 {}：{error}", parent.display()))
@@ -185,13 +170,15 @@ fn check_status(status: ExitStatus, stdout: &str, stderr: &str) -> Result<(), Li
     let lines = detail.lines().rev().take(6).collect::<Vec<_>>();
     let detail = lines.into_iter().rev().collect::<Vec<_>>().join(" · ");
     Err(LiveFailure::Failed(format!(
-        "pinfall-cli 退出码 {code}：{detail}"
+        "采集子进程退出码 {code}：{detail}"
     )))
 }
 
 fn live_command(cli: &Path, db: &Path, log_dir: &Path) -> Command {
     let mut command = Command::new(cli);
     command
+        // 子进程是同一个 GUI 子系统 exe：这个标记让它在建窗之前转入 CLI 分派。
+        .arg(pinfall_cli::INTERNAL_CLI_FLAG)
         .arg("--db")
         .arg(db)
         .arg("--log-dir")
@@ -230,11 +217,16 @@ mod tests {
     }
 
     #[test]
-    fn live_command_uses_the_current_day_and_live_mode() {
+    fn live_command_re_executes_self_with_the_internal_flag() {
         let command = live_command(
-            Path::new("pinfall-cli.exe"),
+            Path::new("pinfall-app.exe"),
             Path::new("C:\\data\\live.sqlite"),
             Path::new("C:\\data\\logs"),
+        );
+        assert_eq!(
+            command.get_program().to_string_lossy(),
+            "pinfall-app.exe",
+            "子进程必须是当前 exe 自身"
         );
         let args = command
             .get_args()
@@ -243,6 +235,7 @@ mod tests {
         assert_eq!(
             args,
             [
+                "--internal-cli",
                 "--db",
                 "C:\\data\\live.sqlite",
                 "--log-dir",
@@ -255,29 +248,5 @@ mod tests {
                 "app",
             ]
         );
-    }
-
-    /// 没有同目录 CLI 时必须在预算内显式失败，不能无限等待。
-    #[test]
-    fn missing_cli_fails_within_the_budget() {
-        let dir = std::env::temp_dir().join(format!("pinfall-live-boot-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("临时目录");
-        let boot = LiveBoot::spawn(dir.join("pinfall-live.sqlite"));
-
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let result = loop {
-            if let Some(result) = boot.try_result() {
-                break result;
-            }
-            assert!(Instant::now() < deadline, "采集必须在上限内给出结果");
-            thread::sleep(Duration::from_millis(20));
-        };
-        match result {
-            Err(LiveFailure::Failed(detail)) => {
-                assert!(detail.contains("pinfall-cli"), "{detail}");
-            }
-            other => panic!("缺失 CLI 必须显式失败，实际为 {other:?}"),
-        }
-        std::fs::remove_dir_all(&dir).expect("清理临时目录");
     }
 }

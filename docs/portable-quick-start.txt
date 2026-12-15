@@ -2,8 +2,8 @@ Pinfall Windows x86_64 便携包快速开始
 =====================================
 
 系统范围：仅 Windows x86_64 已取得真机证据。当前包未做 Authenticode 签名，
-Windows 可能提示未知发布者。无需安装 Rust 或 Cargo；两个 exe 静态链接 MSVC CRT，
-无需另装 Visual C++ Redistributable。
+Windows 可能提示未知发布者。无需安装 Rust 或 Cargo；包内唯一的 pinfall-app.exe
+静态链接 MSVC CRT，无需另装 Visual C++ Redistributable。
 
 1. 校验下载（可选但建议）
 ------------------------
@@ -19,7 +19,7 @@ Windows 可能提示未知发布者。无需安装 Rust 或 Cargo；两个 exe �
 --------------------
   .\pinfall-app.exe
 
-默认会调用同目录的 pinfall-cli.exe，用 app 预设（可达 RSS、10 秒超时、不重试）
+默认会用 --internal-cli 重新执行自身，用 app 预设（可达 RSS、10 秒超时、不重试）
 采集当前日窗口，写入 %LOCALAPPDATA%\Pinfall\pinfall-live.sqlite，成功后再打开地图。
 首次启动需要联网，界面会显示“正在采集实时新闻…”；单个来源失败会继续使用其余来源，
 全部失败且没有上次成功数据时会显示错误层，不会退回演示数据。
@@ -30,17 +30,17 @@ Windows 可能提示未知发布者。无需安装 Rust 或 Cargo；两个 exe �
 演示使用内嵌样例，界面会标注演示来源，不联网、不创建 SQLite。
 
 pinfall-app.exe 是 Windows GUI 子系统程序：双击或从资源管理器启动不会出现
-PowerShell/控制台黑窗。pinfall-cli.exe 仍是控制台程序，供命令行构建与导出使用；
-默认实时模式要求两个 exe 放在同一目录。
+PowerShell/控制台黑窗。同一个 exe 也是命令行入口：把子命令写在参数里，它就以
+CLI 方式运行，并把输出接回当前终端（不需要第二个 exe，也不要求放在同一目录）。
 
 3. 离线构建真实算法产物
 ----------------------
 以下命令使用编译期内嵌的离线夹具，不需要网络，也不需要源码或 assets 目录：
 
-  .\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs build --window day
+  .\pinfall-app.exe build --window day --db data\pinfall.sqlite --log-dir data\logs
   New-Item -ItemType Directory -Force data\out | Out-Null
-  .\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs export --format heatfield --out data\out
-  .\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs export --format png --out data\out
+  .\pinfall-app.exe export --format heatfield --out data\out --db data\pinfall.sqlite --log-dir data\logs
+  .\pinfall-app.exe export --format png --out data\out --db data\pinfall.sqlite --log-dir data\logs
 
 离线夹具对应固定日窗口 2026-12-10T00:00:00Z..2026-12-11T00:00:00Z。
 导出的 HeatField JSON 与 PNG 位于 data\out。
@@ -66,10 +66,10 @@ PowerShell/控制台黑窗。pinfall-cli.exe 仍是控制台程序，供命令�
 5. 显式采集公开真实来源
 ----------------------
 桌面默认（快速 RSS 预设）：
-  .\pinfall-cli.exe --db data\live.sqlite --log-dir data\logs build --window day --live --sources-preset app
+  .\pinfall-app.exe build --window day --live --sources-preset app --db data\live.sqlite --log-dir data\logs
 
 完整清单（含 GDELT，按日窗口会下载当天全部批次，耗时明显更长）：
-  .\pinfall-cli.exe --db data\live-full.sqlite --log-dir data\logs build --window day --live --sources-preset full
+  .\pinfall-app.exe build --window day --live --sources-preset full --db data\live-full.sqlite --log-dir data\logs
 
 只有 --live 会联网；--sources-preset app 只使用可达 RSS，单个来源失败会跳过并继续，
 全部失败才报错。--sources-preset full 保持严格，任一来源失败即失败。也可传 --sources
@@ -80,10 +80,10 @@ PowerShell/控制台黑窗。pinfall-cli.exe 仍是控制台程序，供命令�
 ------------------
 先关闭正在使用该数据库的桌面应用与 CLI，然后执行：
 
-  .\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs clear --yes
+  .\pinfall-app.exe clear --yes --db data\pinfall.sqlite --log-dir data\logs
 
 默认实时模式的数据在另一个路径；要清除它：
-  .\pinfall-cli.exe --db "$env:LOCALAPPDATA\Pinfall\pinfall-live.sqlite" --log-dir "$env:LOCALAPPDATA\Pinfall\logs" clear --yes
+  .\pinfall-app.exe clear --yes --db "$env:LOCALAPPDATA\Pinfall\pinfall-live.sqlite" --log-dir "$env:LOCALAPPDATA\Pinfall\logs"
 
 这会删除当前数据库、SQLite sidecar、该库的只读临时副本、该库独立
 snapshots/<数据库文件名>/ 子目录中 Pinfall 生成的镜像与两份 CLI 日志；不会影响其他

@@ -116,7 +116,7 @@ fn to_texture_px(map_rect: egui::Rect, dpr: f32, point: Pos2) -> [f32; 2] {
 pub struct RunOptions {
     /// 强制使用内嵌样例数据与空历史窗口走查。
     pub demo: bool,
-    /// 先调用同目录 `pinfall-cli.exe` 采集当前日窗口，再打开本地库。
+    /// 用 `--internal-cli` 重新执行自身采集当前日窗口，再打开本地库。
     pub live: bool,
     /// 实时模式的本地库路径；省略时使用 `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`。
     pub live_db: Option<PathBuf>,

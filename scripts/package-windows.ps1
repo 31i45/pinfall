@@ -30,7 +30,7 @@ try {
         else {
             "$previousRustFlags $staticCrtFlag"
         }
-        & cargo build --locked --release -p pinfall-app -p pinfall-cli
+        & cargo build --locked --release -p pinfall-app
         if ($LASTEXITCODE -ne 0) {
             throw 'release 构建失败'
         }
@@ -39,7 +39,8 @@ try {
         $env:RUSTFLAGS = $previousRustFlags
     }
 
-    $tree = & cargo tree --locked -p pinfall-app -p pinfall-cli `
+    # 单 exe 发布：GUI 与 CLI 是同一个二进制，许可树只需按 app 解析（app 已依赖 cli）。
+    $tree = & cargo tree --locked -p pinfall-app `
         --target x86_64-pc-windows-msvc --edges normal,build --prefix none --format '{p}'
     if ($LASTEXITCODE -ne 0) {
         throw 'cargo tree 失败'
@@ -56,7 +57,8 @@ try {
     }
     New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
 
-    foreach ($binary in @('pinfall-app.exe', 'pinfall-cli.exe')) {
+    # 发布包只带一个可执行文件：GUI 与 CLI 由同一 exe 的参数分派提供。
+    foreach ($binary in @('pinfall-app.exe')) {
         $source = Join-Path $metadata.target_directory "release/$binary"
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
             throw "发布二进制不存在：$source"
@@ -69,10 +71,10 @@ try {
             throw "二进制复制校验失败：$binary"
         }
         Assert-StaticMsvcCrt -Path $destination | Out-Null
-        $expectedSubsystem = if ($binary -eq 'pinfall-app.exe') { 2 } else { 3 }
+        # 单 exe 必须是 GUI 子系统：CLI 模式靠参数分派与 AttachConsole，不再带控制台 exe。
         $subsystem = Get-PeSubsystem -Path $destination
-        if ($subsystem -ne $expectedSubsystem) {
-            throw "PE 子系统不符合预期：$binary 期望 $expectedSubsystem，实际 $subsystem"
+        if ($subsystem -ne 2) {
+            throw "PE 子系统不符合预期：$binary 期望 2，实际 $subsystem"
         }
     }
 

@@ -13,7 +13,7 @@ pub mod logging;
 pub mod window;
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -84,6 +84,7 @@ pub enum CliError {
 #[derive(Debug, Parser)]
 #[command(
     name = "pinfall",
+    bin_name = "pinfall",
     version,
     about = "Pinfall 离线新闻热度流水线：采集→快照→查询→导出"
 )]
@@ -333,6 +334,67 @@ where
 {
     let cli = Cli::try_parse_from(args).map_err(|err| CliError::Usage(err.to_string()))?;
     dispatch(cli)
+}
+
+/// 单 exe 分派的内部标记：GUI 壳用 `--internal-cli` 重新执行自身来采集。
+///
+/// 它只用于「这组参数属于 CLI」的判定，交给 clap 之前一定会被剥掉，
+/// 因此不属于任何子命令语义，也不会出现在 `--help` 里。
+pub const INTERNAL_CLI_FLAG: &str = "--internal-cli";
+
+/// 全部子命令名，与 [`Command`] 的 clap 命名保持一致。
+///
+/// 单 exe 分派靠它判断「首个参数是不是子命令」；新增子命令时必须同步这里，
+/// 否则 `pinfall-app.exe <新子命令>` 会被当成 GUI 启动。
+pub const SUBCOMMANDS: [&str; 7] = [
+    "collect", "build", "export", "replay", "diff", "bench", "clear",
+];
+
+/// 这组进程参数（含 argv[0]）是否应交给 CLI 而不是 GUI。
+///
+/// 两条路径：
+///
+/// - 参数里出现 [`INTERNAL_CLI_FLAG`]：GUI 自 spawn 的采集子进程；
+/// - 首个非程序参数就是已知子命令：终端里的 `pinfall-app.exe build ...`。
+///
+/// GUI 的 `--demo`/`--db`/`--live` 与 `--help` 都不满足这两条，仍然走桌面壳。
+pub fn wants_cli(args: &[OsString]) -> bool {
+    if args
+        .iter()
+        .skip(1)
+        .any(|arg| is_internal_cli(arg.as_os_str()))
+    {
+        return true;
+    }
+    args.get(1).is_some_and(|first| {
+        SUBCOMMANDS
+            .iter()
+            .any(|name| first.as_os_str() == OsStr::new(name))
+    })
+}
+
+/// 把进程参数直接交给 CLI：剥掉内部标记，保留 argv[0] 作为 clap 的程序名。
+pub fn main_entry_from_process(args: Vec<OsString>) -> u8 {
+    main_entry(cli_args_from_process(args))
+}
+
+/// 进程参数 → CLI 参数：argv[0] 原样保留，其余参数里的内部标记全部剥掉。
+fn cli_args_from_process(args: Vec<OsString>) -> Vec<OsString> {
+    let mut program = OsString::from("pinfall");
+    let mut rest = Vec::with_capacity(args.len());
+    for (index, arg) in args.into_iter().enumerate() {
+        if index == 0 {
+            program = arg;
+        } else if !is_internal_cli(arg.as_os_str()) {
+            rest.push(arg);
+        }
+    }
+    std::iter::once(program).chain(rest).collect()
+}
+
+/// 参数是否为内部 CLI 标记。
+fn is_internal_cli(arg: &OsStr) -> bool {
+    arg == OsStr::new(INTERNAL_CLI_FLAG)
 }
 
 /// 分发子命令。
@@ -850,5 +912,70 @@ mod live_window_tests {
             "默认窗口必须对齐"
         );
         assert!(window.end_utc <= Utc::now());
+    }
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn internal_flag_routes_to_cli_from_any_position() {
+        assert!(wants_cli(&args(&[
+            "pinfall-app",
+            "--internal-cli",
+            "--db",
+            "x.sqlite",
+            "build"
+        ])));
+        assert!(wants_cli(&args(&[
+            "pinfall-app",
+            "build",
+            "--internal-cli"
+        ])));
+        assert!(!wants_cli(&args(&["pinfall-app"])));
+    }
+
+    #[test]
+    fn known_subcommand_first_routes_to_cli() {
+        for name in SUBCOMMANDS {
+            assert!(
+                wants_cli(&args(&["pinfall-app", name])),
+                "{name} 必须交给 CLI"
+            );
+        }
+        // GUI 自己的参数不满足分派条件。
+        for flag in ["--demo", "--live", "--db", "--help", "--internal"] {
+            assert!(!wants_cli(&args(&["pinfall-app", flag])), "{flag}");
+        }
+        // 子命令不在首位时按 GUI 处理：GUI 的 --db 与 CLI 的 --db 语义不同。
+        assert!(!wants_cli(&args(&[
+            "pinfall-app",
+            "--db",
+            "x.sqlite",
+            "build"
+        ])));
+    }
+
+    #[test]
+    fn internal_flag_is_stripped_and_argv0_kept() {
+        let argv = args(&["pinfall-app.exe", "--internal-cli", "build", "--window"]);
+        let cli = cli_args_from_process(argv);
+        assert_eq!(
+            cli.iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+            vec![
+                "pinfall-app.exe".to_owned(),
+                "build".to_owned(),
+                "--window".to_owned()
+            ]
+        );
+        // 没有 argv[0] 时给 clap 一个稳定的程序名，而不是 panic。
+        assert_eq!(cli_args_from_process(Vec::new()).len(), 1);
     }
 }

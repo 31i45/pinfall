@@ -7,14 +7,27 @@
     windows_subsystem = "windows"
 )]
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use pinfall_app::{RunOptions, run};
 
 fn main() -> ExitCode {
-    let options = match parse(std::env::args().skip(1))
-        .and_then(|options| resolve_mode(options, std::env::var_os("PINFALL_DATA").is_some()))
+    let raw: Vec<OsString> = std::env::args_os().collect();
+    // 单 exe 分派必须发生在任何 GUI 初始化之前：采集子进程（`--internal-cli`）
+    // 与终端里的 `pinfall-app.exe build ...` 都只跑 CLI，不建窗、不碰单实例。
+    if pinfall_cli::wants_cli(&raw) {
+        // GUI 子系统进程默认没有控制台；附着失败说明调用方在用管道，继续写标准流即可。
+        pinfall_platform::attach_parent_console();
+        return ExitCode::from(pinfall_cli::main_entry_from_process(raw));
+    }
+    let options = match parse(
+        raw.into_iter()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().into_owned()),
+    )
+    .and_then(|options| resolve_mode(options, std::env::var_os("PINFALL_DATA").is_some()))
     {
         Ok(options) => options,
         Err(message) => {
@@ -102,6 +115,29 @@ fn resolve_mode(mut options: RunOptions, data_env: bool) -> Result<RunOptions, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn process_args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn single_exe_dispatch_keeps_gui_and_cli_apart() {
+        // GUI 自己的入口不能被误判成 CLI。
+        for gui in [
+            vec!["pinfall-app"],
+            vec!["pinfall-app", "--demo"],
+            vec!["pinfall-app", "--db", "x.sqlite"],
+        ] {
+            assert!(!pinfall_cli::wants_cli(&process_args(&gui)), "{gui:?}");
+        }
+        // 采集子进程与终端里的直接调用都必须走 CLI。
+        for cli in [
+            vec!["pinfall-app", "--internal-cli", "build"],
+            vec!["pinfall-app", "build", "--window", "day"],
+        ] {
+            assert!(pinfall_cli::wants_cli(&process_args(&cli)), "{cli:?}");
+        }
+    }
 
     fn args(values: &[&str]) -> std::vec::IntoIter<String> {
         values

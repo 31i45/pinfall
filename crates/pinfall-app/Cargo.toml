@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+pinfall-cli = { workspace = true }
 pinfall-platform = { workspace = true }
 pinfall-render = { workspace = true }
 pinfall-store = { workspace = true }

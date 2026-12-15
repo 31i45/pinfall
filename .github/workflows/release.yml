@@ -46,8 +46,8 @@ jobs:
           $packageDir = Get-ChildItem -LiteralPath 'dist/release-unpacked' -Directory | Select-Object -First 1
           if (-not $packageDir) { throw '解压后的包目录不存在' }
           Copy-Item -LiteralPath (Join-Path $packageDir.FullName 'pinfall-app.exe') -Destination $assets
-          Copy-Item -LiteralPath (Join-Path $packageDir.FullName 'pinfall-cli.exe') -Destination $assets
-          $rows = foreach ($name in @('pinfall-windows-x86_64.zip', 'pinfall-app.exe', 'pinfall-cli.exe')) {
+          # 单 exe：CLI 由同一个 pinfall-app.exe 的参数分派提供，不再有独立 CLI 资产。
+          $rows = foreach ($name in @('pinfall-windows-x86_64.zip', 'pinfall-app.exe')) {
             $hash = (Get-FileHash -LiteralPath (Join-Path $assets $name) -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $name"
           }
@@ -68,8 +68,10 @@ jobs:
           Verify downloads against SHA256SUMS.txt:
             Get-FileHash -Algorithm SHA256 <downloaded-file>
 
-          The ZIP contains both executables, licenses, privacy notes and the quick-start guide.
-          Keep pinfall-app.exe and pinfall-cli.exe in the same directory for the default live mode.
+          The ZIP contains a single pinfall-app.exe (GUI) that also serves as the CLI,
+          plus licenses, privacy notes and the quick-start guide.
+          Run CLI commands through the same exe, for example:
+            pinfall-app.exe build --window day --db data\pinfall.sqlite
           '@
           $notesFile = 'dist/release-notes.txt'
           $notes | Out-File -LiteralPath $notesFile -Encoding utf8
@@ -95,4 +97,3 @@ jobs:
           }
           . scripts/pe-imports.ps1
           if ((Get-PeSubsystem -Path (Join-Path $verify 'pinfall-app.exe')) -ne 2) { throw 'pinfall-app.exe must be GUI subsystem' }
-          if ((Get-PeSubsystem -Path (Join-Path $verify 'pinfall-cli.exe')) -ne 3) { throw 'pinfall-cli.exe must be console subsystem' }

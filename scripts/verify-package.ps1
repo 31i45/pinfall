@@ -18,6 +18,28 @@ Expand-Archive -LiteralPath $Zip -DestinationPath $Work
 $package = Join-Path $Work 'pinfall-windows-x86_64'
 if (-not (Test-Path -LiteralPath $package -PathType Container)) { throw 'Package root is missing.' }
 
+# 只有一个 GUI 子系统的 pinfall-app.exe；CLI 由 --internal-cli 分派。
+# GUI 子系统进程用 `&` 调用时 PowerShell 不会可靠等待或捕获输出，必须用 Start-Process 重定向。
+function Invoke-Cli {
+    param(
+        [Parameter(Mandatory = $true)][string]$Binary,
+        [Parameter(Mandatory = $true)][string[]]$Arguments
+    )
+    $stdoutPath = Join-Path $Work 'cli-stdout.txt'
+    $stderrPath = Join-Path $Work 'cli-stderr.txt'
+    Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+    $quoted = ($Arguments | ForEach-Object {
+            if ($_ -match '\s') { '"{0}"' -f $_ } else { $_ }
+        }) -join ' '
+    $process = Start-Process -FilePath $Binary -ArgumentList $quoted -Wait -PassThru `
+        -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+    [pscustomobject]@{
+        ExitCode = $process.ExitCode
+        Output   = @(Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue)
+        Error    = @(Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue)
+    }
+}
+
 $expectedHash = (Get-Content -LiteralPath "$Zip.sha256" -Raw).Split(' ')[0]
 $actualHash = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($expectedHash -ne $actualHash) { throw "ZIP hash mismatch: $expectedHash != $actualHash" }
@@ -37,15 +59,13 @@ foreach ($pair in @(
     if ($sourceHash -ne $shippedHash) { throw "Shipped document differs: $($pair[1])" }
     $documentHashes[$pair[1]] = $shippedHash.ToLowerInvariant()
 }
-foreach ($binary in @('pinfall-app.exe', 'pinfall-cli.exe')) {
+foreach ($binary in @('pinfall-app.exe')) {
     $path = Join-Path $package $binary
     if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
         throw "Missing or empty binary: $binary"
     }
-    $expectedSubsystem = if ($binary -eq 'pinfall-app.exe') { 2 } else { 3 }
-    $subsystem = Get-PeSubsystem -Path $path
-    if ($subsystem -ne $expectedSubsystem) {
-        throw "PE subsystem mismatch: $binary expected $expectedSubsystem, got $subsystem"
+    if ((Get-PeSubsystem -Path $path) -ne 2) {
+        throw "PE subsystem mismatch: $binary expected 2 (GUI), got $((Get-PeSubsystem -Path $path))"
     }
 }
 
@@ -96,7 +116,7 @@ foreach ($relative in $requiredNotices) {
 }
 
 $peResults = @{}
-foreach ($binary in @('pinfall-app.exe', 'pinfall-cli.exe')) {
+foreach ($binary in @('pinfall-app.exe')) {
     $peResults[$binary] = @(Assert-StaticMsvcCrt -Path (Join-Path $package $binary))
 }
 
@@ -112,9 +132,17 @@ try {
     $env:APPDATA = $smokeAppData
     $env:TEMP = $smokeTemp
     $env:TMP = $smokeTemp
-    $cli = Join-Path $package 'pinfall-cli.exe'
-    $buildOutput = @(& $cli --db data/pinfall.sqlite --log-dir data/logs build --window day)
-    if ($LASTEXITCODE -ne 0) { throw "Portable offline build failed: $buildOutput" }
+    $cli = Join-Path $package 'pinfall-app.exe'
+    $build = Invoke-Cli -Binary $cli -Arguments @(
+        '--internal-cli',
+        '--db', 'data/pinfall.sqlite',
+        '--log-dir', 'data/logs',
+        'build', '--window', 'day'
+    )
+    $buildOutput = $build.Output
+    if ($build.ExitCode -ne 0) {
+        throw "Portable offline build failed: $($build.Error -join "`n")"
+    }
     $buildDigest = [regex]::Match(($buildOutput -join "`n"), 'digest=([0-9a-f]{64})').Groups[1].Value
     if ($buildDigest -ne $ExpectedBuildDigest) {
         throw "Unexpected offline build digest: $buildDigest != $ExpectedBuildDigest"
@@ -122,8 +150,16 @@ try {
 
     New-Item -ItemType Directory -Path data/out -Force | Out-Null
     foreach ($format in @('heatfield', 'json', 'csv', 'png')) {
-        & $cli --db data/pinfall.sqlite --log-dir data/logs export --format $format --out data/out
-        if ($LASTEXITCODE -ne 0) { throw "Portable export failed: $format" }
+        $export = Invoke-Cli -Binary $cli -Arguments @(
+            '--internal-cli',
+            '--db', 'data/pinfall.sqlite',
+            '--log-dir', 'data/logs',
+            'export', '--format', $format,
+            '--out', 'data/out'
+        )
+        if ($export.ExitCode -ne 0) {
+            throw "Portable export failed: $format $($export.Error -join "`n")"
+        }
     }
     $heatfieldPath = Join-Path $smoke 'data/out/pinfall-day-20261210-heatfield.json'
     $field = Get-Content -LiteralPath $heatfieldPath -Raw | ConvertFrom-Json
@@ -180,12 +216,24 @@ try {
     foreach ($relative in $seedFiles) {
         [IO.File]::WriteAllText((Join-Path $smoke $relative), 'package verification fixture', [Text.UTF8Encoding]::new($false))
     }
-    & $cli --db data/pinfall.sqlite --log-dir data/logs clear | Out-Null
-    if ($LASTEXITCODE -eq 0 -or -not (Test-Path -LiteralPath 'data/pinfall.sqlite')) {
+    $clearDenied = Invoke-Cli -Binary $cli -Arguments @(
+        '--internal-cli',
+        '--db', 'data/pinfall.sqlite',
+        '--log-dir', 'data/logs',
+        'clear'
+    )
+    if ($clearDenied.ExitCode -eq 0 -or -not (Test-Path -LiteralPath 'data/pinfall.sqlite')) {
         throw 'Clear without --yes did not preserve the database and fail explicitly.'
     }
-    $clearOutput = @(& $cli --db data/pinfall.sqlite --log-dir data/logs clear --yes)
-    if ($LASTEXITCODE -ne 0) { throw "Portable clear failed: $clearOutput" }
+    $clear = Invoke-Cli -Binary $cli -Arguments @(
+        '--internal-cli',
+        '--db', 'data/pinfall.sqlite',
+        '--log-dir', 'data/logs',
+        'clear', '--yes'
+    )
+    if ($clear.ExitCode -ne 0) {
+        throw "Portable clear failed: $($clear.Error -join "`n")"
+    }
     $deleted = @(
         'data/pinfall.sqlite',
         'data/pinfall.sqlite-wal',
@@ -216,9 +264,15 @@ try {
     if (@(Get-ChildItem -LiteralPath (Join-Path $smoke 'data/out') -File).Count -ne 4) {
         throw 'Clear changed exports.'
     }
-    $secondClearOutput = @(& $cli --db data/pinfall.sqlite --log-dir data/logs clear --yes)
-    if ($LASTEXITCODE -ne 0 -or ($secondClearOutput -join "`n") -notmatch 'removed=0') {
-        throw "Second clear was not an idempotent no-op: $secondClearOutput"
+    $secondClear = Invoke-Cli -Binary $cli -Arguments @(
+        '--internal-cli',
+        '--db', 'data/pinfall.sqlite',
+        '--log-dir', 'data/logs',
+        'clear', '--yes'
+    )
+    $secondClearOutput = $secondClear.Output
+    if ($secondClear.ExitCode -ne 0 -or ($secondClearOutput -join "`n") -notmatch 'removed=0') {
+        throw "Second clear was not an idempotent no-op: $($secondClearOutput -join "`n")"
     }
     if (Test-Path -LiteralPath 'data/logs/pinfall.log') { throw 'Clear recreated its log.' }
 }

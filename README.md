@@ -38,35 +38,36 @@ Windows x86_64 便携包解压后无需 Rust 或源码，可直接运行；完�
 # 完全离线的演示数据
 .\pinfall-app.exe --demo
 
-# 离线构建与导出（显式库路径）
-.\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs build --window day
+# 离线构建与导出（显式库路径；CLI 由同一个 exe 提供，子命令写在最前）
+.\pinfall-app.exe build --window day --db data\pinfall.sqlite --log-dir data\logs
 New-Item -ItemType Directory -Force data\out | Out-Null
-.\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs export --format png --out data\out
+.\pinfall-app.exe export --format png --out data\out --db data\pinfall.sqlite --log-dir data\logs
 .\pinfall-app.exe --db data\pinfall.sqlite
 ```
 
 开发期从源码运行：
 
 ```powershell
-# 1. 默认实时模式（需要同目录 pinfall-cli.exe；开发期先构建它）
-cargo build -p pinfall-cli --release
+# 1. 默认实时模式（单 exe：采集子进程用 --internal-cli 重新执行自身）
+cargo build -p pinfall-app --release
 cargo run -p pinfall-app --release
 
 # 1b. 演示数据直接看界面（完全离线）
 cargo run -p pinfall-app --release -- --demo
 
-# 2. 离线跑通一整条流水线（内嵌夹具，不需要网络）
-cargo run -p pinfall-cli --release -- --db data/pinfall.sqlite build --window day
+# 2. 离线跑通一整条流水线（内嵌夹具，不需要网络；同一 exe 的 CLI 分派）
+cargo run -p pinfall-app --release -- build --window day --db data/pinfall.sqlite
 New-Item -ItemType Directory -Force data/out | Out-Null
-cargo run -p pinfall-cli --release -- --db data/pinfall.sqlite export --format png --out data/out
+cargo run -p pinfall-app --release -- export --format png --out data/out `
+  --db data/pinfall.sqlite
 
 # 3. 用真实来源构建（需要可访问 RSS/GDELT 的网络）
 #    app 预设只取可达 RSS，10 秒超时、不重试，适合桌面启动
-cargo run -p pinfall-cli --release -- --db data/live.sqlite build --window day `
+cargo run -p pinfall-app --release -- build --window day --db data/live.sqlite `
   --live --sources-preset app
 
 #    完整清单含 GDELT，按日窗口会下载当天全部批次，耗时明显更长
-cargo run -p pinfall-cli --release -- --db data/live-full.sqlite build --window day `
+cargo run -p pinfall-app --release -- build --window day --db data/live-full.sqlite `
   --live --sources fixtures/ingest/sources.example.json
 
 # 4. 用本地库启动桌面应用（真实快照，时间轴按库内窗口回放）
@@ -76,11 +77,14 @@ cargo run -p pinfall-app --release -- --db data/live.sqlite
 cargo run -p pinfall-app --release -- data/out/pinfall-day-20261210-heatfield.json
 ```
 
-桌面端数据源按扩展名选择：`--db`/`.sqlite`/`.db` 读取本地库（`pinfall-cli` 写出的真实快照，
+> `pinfall-cli` crate 仍然提供 CLI 实现（lib 与独立二进制），上面的 dev 命令走的是发布形态的
+> 单 exe 分派；需要直接跑 CLI crate 时用 `cargo run -p pinfall-cli -- ...` 也一样。
+
+桌面端数据源按扩展名选择：`--db`/`.sqlite`/`.db` 读取本地库（同一个 exe 的 CLI 写出的真实快照，
 窗口列表来自库内已保存的快照，因此时间轴回放的是真实多窗口）；`.json` 读取单个快照。
 库为空、窗口缺失或快照摘要不一致都会显式报错并退出，不会静默退回演示数据。
 
-不带数据路径时默认是实时模式：`pinfall-app` 调用同目录 `pinfall-cli.exe`，用 app 预设
+不带数据路径时默认是实时模式：`pinfall-app` 用 `--internal-cli` 重新执行自身，用 app 预设
 （可达 RSS、10 秒超时、不重试）采集当前日窗口，写入
 `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`，成功后再打开地图；首次启动需要联网。
 单个 RSS 失败会记录警告并继续使用其余来源；全部失败且没有上次成功数据时显示错误层，
@@ -101,17 +105,18 @@ crates/
 ├─ pinfall-heat/      S4 热度：五项融合、基线 z-score、状态机
 ├─ pinfall-mapgen/    S5 地图资产：Natural Earth → PFGRID v1 点阵
 ├─ pinfall-render/    S6 渲染：wgpu 实例化点阵、动效、拾取、离屏快照；纯模块可无 GPU 复用
-├─ pinfall-platform/  S7 平台：置顶/点击穿透/托盘/原生保存对话框
-├─ pinfall-app/       S7 外壳：eframe 主窗、时间轴回放、检查器、浮窗、地图对比、单一导出、i18n
+├─ pinfall-platform/  S7 平台：置顶/点击穿透/托盘/原生对话框/单实例/CLI 控制台附着
+├─ pinfall-app/       S7 外壳：eframe 主窗、检查器、浮窗、i18n；发布包唯一 exe
 ├─ pinfall-store/     S8 存储：SQLite、快照、查询、导出
 ├─ pinfall-pipeline/  S8 编排：采集→锚定→关键词→热度→快照
-└─ pinfall-cli/       S8 命令行：collect/build/export/replay/diff/bench/clear
+└─ pinfall-cli/       S8 命令行实现：collect/build/export/replay/diff/bench/clear（由 app 以库方式分派）
 ```
 
 依赖方向严格单向：`pinfall-types` ← 全部；`ingest/geo/keywords → heat → pipeline → store → export`
 （`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产 → render ← app`；`export → render`（纯模块，
 不带 `gpu` feature）；`platform ← app`；`store/export ← app`（桌面端以只读方式读取本地快照，不经
-pipeline）。`app` 是唯一组合根，允许依赖 `store`/`export` 并构造具体后端；`render` 只接受 `HeatField`
+pipeline）；`app → cli`（仅库依赖，用于单 exe 参数分派）。`app` 是唯一组合根，允许依赖 `store`/`export`
+并构造具体后端；`render` 只接受 `HeatField`
 与渲染输入，不依赖 `app`、`store`、`pipeline` 或任何具体后端类型。`render` 的 `gpu` feature（默认开启）
 只覆盖 wgpu 相关模块，关闭后 `camera`/`scene`/`sample`/`picking`/`theme`/`anim`/`asset` 仍可用，
 因此 PNG 导出复用同一份 `Theme` 与 `SceneFrame` 却不依赖 GPU。
@@ -131,7 +136,7 @@ pipeline）。`app` 是唯一组合根，允许依赖 `store`/`export` 并构造
 - 新闻元数据、快照与运行记录保存在本地 SQLite 和快照镜像目录；实时模式的库与日志在
   `%LOCALAPPDATA%\Pinfall\`，显式 `--db` 的库仍在指定路径。运行响应不自动写入采集缓存；
   CLI 日志达到 1 MiB 后在下次启动轮替，只留一份上一轮。数据不按时间自动删除，
-  可用 `pinfall-cli ... clear --yes` 删除当前数据库、生成镜像和日志。桌面语言设置损坏或不可读时
+  可用 `pinfall-app.exe clear --yes --db <库>` 删除当前数据库、生成镜像和日志。桌面语言设置损坏或不可读时
   恢复默认值并显示警告；保存走同目录临时文件、同步与 rename。准确路径、保留规则与删除边界见
   [docs/privacy.txt](docs/privacy.txt)。
 - 主流程不含 LLM 调用，也不需要任何 API Key。
@@ -191,8 +196,8 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
   离线与线上（`--live`）两条路径都可运行。构建会合并库内同窗口文档与本次抓取文档（按 `DocId`
   去重），桌面端右下显示完整/部分/未知三态覆盖摘要。2026-12-12 本机
   `cargo test --workspace --locked` 为 477 个测试通过、0 失败、3 个联网用例 ignored。
-- 默认体验已是实时新闻：不带数据路径启动时，GUI 先显示加载层，调用同目录
-  `pinfall-cli.exe --sources-preset app` 采集当前日窗口，成功后再打开地图；单个 RSS
+- 默认体验已是实时新闻：不带数据路径启动时，GUI 先显示加载层，并用 `--internal-cli`
+  重新执行自身、以 `--sources-preset app` 采集当前日窗口，成功后再打开地图；单个 RSS
   失败会跳过并记录警告，全部失败且没有上次成功数据时显示错误层，不退回演示。
   app 预设只含 6 个可达 RSS，10 秒超时、不重试、不含 GDELT；完整 GDELT 仍可通过
   `--sources-preset full` 或 `--sources` 使用，但按日窗口会下载当天全部批次，耗时明显更长。
@@ -201,9 +206,9 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
 - 已修复并回归：国家/州 GeoHint 误锚城市、同名城市无距离约束、AI/TV 国家码噪声、
   `new/news/us` 停用词缺口、无基线误报 `erupting`、无托盘关窗无法退出、正式地图未内嵌。
   运行期窗口样式只经 eframe 视口命令写入（置顶与点击穿透），`set_transparent` 已不用；
-  全仓剩余的 `unsafe` 集中在四个平台文件——`window.rs`（启动失败的错误对话框、显示器工作区探测）、
-  `dialog.rs`（保存/打开对话框的 COM 封装）、`instance.rs`（单实例互斥量、主窗激活）与
-  `motion.rs`（系统动画偏好），且逐处带 SAFETY 注释。
+  全仓剩余的 `unsafe` 集中在五个平台文件——`window.rs`（启动失败的错误对话框、显示器工作区探测）、
+  `dialog.rs`（保存/打开对话框的 COM 封装）、`instance.rs`（单实例互斥量、主窗激活）、
+  `motion.rs`（系统动画偏好）与 `console.rs`（CLI 模式附着父终端），且逐处带 SAFETY 注释。
 - 数据可信度新增回归：切窗读取失败保留旧窗口与旧图并显示错误，不再用当前时刻生成
   合法外观的空数据；完整构建会把库内历史文档交给关键词基线，不再让所有 `burst` 恒为 0。
   RSS/Atom 坏条目会带索引显式报错，不再静默丢弃；地点集中度使用真实局部词频；
@@ -262,13 +267,14 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
 pwsh scripts/package-windows.ps1
 ```
 
-脚本使用 `--locked` 和 `+crt-static` 构建 release 应用与 CLI，并直接解析两个 PE 的导入表，
+脚本使用 `--locked` 和 `+crt-static` 构建 release 的唯一可执行文件 `pinfall-app.exe`
+（CLI 以库依赖链进同一 exe），并直接解析它的 PE 导入表，
 硬失败拒绝动态 MSVC/UCRT 运行库家族（含 `VCRUNTIME*`、`MSVCP*`、`MSVCR*`、`UCRTBASE` 与
 `api-ms-win-crt-*`），因此便携包不要求另装 Visual C++ Redistributable。脚本校验复制前后
-二进制摘要，收集实际进入 Windows 二进制的依赖许可与字体通知，并显式复验 regex-syntax 的
+二进制摘要，按 `-p pinfall-app` 收集实际进入该二进制的依赖许可与字体通知，并显式复验 regex-syntax 的
 Unicode、rust-stemmers 的 Snowball、tracing-core 的 spin 嵌套许可及索引路径；同时复制、复验
-`PRIVACY.txt` 和 `QUICK_START.txt`。脚本同时校验 PE 子系统：`pinfall-app.exe` 必须为
-Windows GUI（2），`pinfall-cli.exe` 必须为控制台（3），防止 GUI 发布包重新带回启动黑窗。
+`PRIVACY.txt` 和 `QUICK_START.txt`。脚本同时校验 PE 子系统：唯一的 `pinfall-app.exe` 必须为
+Windows GUI（2），防止发布包重新带回启动黑窗。
 许可文本或补充映射缺失会硬失败。ZIP 按固定顺序和固定条目时间流式生成，同一输入重复
 打包应得到相同字节，并生成、复验 `dist/pinfall-windows-x86_64.zip.sha256`。CI 定义见
 [.github/workflows/ci.yml](.github/workflows/ci.yml)，包含干净检出后的测试、静态检查、
@@ -278,30 +284,33 @@ Windows GUI（2），`pinfall-cli.exe` 必须为控制台（3），防止 GUI �
 `783c77e`）。
 
 `pinfall-app.exe` 使用 Windows GUI 子系统，双击或从资源管理器启动不会出现 PowerShell/
-控制台黑窗；`pinfall-cli.exe` 保留控制台子系统，供命令行构建与导出使用。默认实时模式
-要求两个 exe 放在同一目录：GUI 会调用同目录 `pinfall-cli.exe`，找不到时明确提示并给出
-`--demo` 作为离线替代，不会偷偷退回演示。打包与解包复验都会硬失败拒绝错误的 PE 子系统。
+控制台黑窗；**同一个 exe 也是 CLI**：把子命令写在参数里（例如
+`pinfall-app.exe build --window day --db data\pinfall.sqlite`）就以 CLI 方式运行，
+在终端里会 `AttachConsole` 到父控制台，退出码与输出与独立 CLI 一致。默认实时模式
+用 `--internal-cli` 重新执行自身采集，**不再要求**同目录存在第二个 exe。
 
-本机曾对同一候选连续两次打包，均为 19,345,193 字节，ZIP SHA256 均为
-`6291de49cab2bb7cb869023931b769eeacf3950b2d053056d6671f540326d438`，逐字节一致；这只证明
-本机同一构建输出的重复打包可复现，不代表与远端发布物逐字节相同。
+本机对双 exe 版本连续两次打包的历史记录（19,345,193 字节、ZIP SHA256
+`6291de49cab2bb7cb869023931b769eeacf3950b2d053056d6671f540326d438`）只适用于旧布局；
+单 exe 版本的字节数、ZIP 与实际资产的 SHA256 尚未在本轮生成，留给 CI 打包后回填，
+这里不预填猜测值。
 
 公开仓库为 <https://github.com/31i45/pinfall>。首个已落地的公开发布为 tag `v0.1.2`，标记为
 pre-release（未签名）：Release 地址 <https://github.com/31i45/pinfall/releases/tag/v0.1.2>，
 发布 run <https://github.com/31i45/pinfall/actions/runs/49349924420>。
 `.github/workflows/release.yml` 复用 CI 的测试、Clippy、地图资产校验、双打包与独立包复验，
-然后发布便携 ZIP、两个 EXE、`.sha256` 与 `SHA256SUMS.txt`；上传后 workflow 会重新下载逐项
-复核哈希与 PE 子系统。远端资产哈希以 Release 的 `SHA256SUMS.txt` 为准：
+然后发布便携 ZIP、唯一的 `pinfall-app.exe`、`.sha256` 与 `SHA256SUMS.txt`；上传后 workflow 会重新下载
+逐项复核哈希与 PE 子系统。远端资产哈希以 Release 的 `SHA256SUMS.txt` 为准；单 exe 布局的
+新值由 CI 打包后生成，本文件不预填：
 
 | 资产 | SHA256 |
 |---|---|
-| `pinfall-windows-x86_64.zip` | `b967a4cb332862ec942f1cbfac9082e83af17840740068f0efdde134d7f3d9cb` |
-| `pinfall-app.exe` | `b81fbb69064dfb51794b2a2e6644209ecd62554257fd3cd134494d1c19c51100` |
-| `pinfall-cli.exe` | `1b5b0ba4684d70ebc04873dc1696fe07140f760dffedb388a5ae4582f7fe2673` |
+| `pinfall-windows-x86_64.zip` | 以 Release 的 `SHA256SUMS.txt` 为准 |
+| `pinfall-app.exe` | 以 Release 的 `SHA256SUMS.txt` 为准 |
 
-本机已从 Release 页独立下载全部资产并重算：三项哈希与 `SHA256SUMS.txt` 完全一致，
-`pinfall-app.exe` PE 子系统 = 2（GUI）、`pinfall-cli.exe` = 3（控制台）。远端构建环境与本机不同，
-因此远端哈希不同于上一段的本机历史打包哈希，属预期，不冒充逐字节相同。第二次打包会复用编译缓存，
+历史 tag `v0.1.2` 的发布物仍是双 exe 布局（`pinfall-app.exe` + `pinfall-cli.exe`），
+其哈希属于旧布局，不能与单 exe 包混用。PE 子系统检查现在只针对唯一的 `pinfall-app.exe`
+（必须为 2/GUI）；CLI 能力由参数分派提供，不再有控制台 exe 的子系统断言。远端构建环境与本机不同，
+因此远端哈希不同于本机历史打包哈希，属预期，不冒充逐字节相同。第二次打包会复用编译缓存，
 因此这里证明的是同一构建输出的重复打包一致性，不冒充两次独立干净编译字节一致。解包后的许可、
 PE 导入、隔离离线 CLI、GUI/故障/WAL 与短时性能证据见 [docs/walkthrough.md](docs/walkthrough.md)
 §4.3、§6.2 和 [docs/performance.md](docs/performance.md) 第 0 节；这些本机证据不冒充干净 VM

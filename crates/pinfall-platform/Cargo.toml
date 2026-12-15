@@ -15,5 +15,10 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 tray-icon = { workspace = true }
 # 单实例需要在 `pinfall-platform` 内使用 `CreateMutexW`（`Win32_System_Threading`，
-# 其参数需要 `Win32_Security` 的 `SECURITY_ATTRIBUTES`）；其余 Win32 面沿用工作区声明。
-windows = { workspace = true, features = ["Win32_Security", "Win32_System_Threading"] }
+# 其参数需要 `Win32_Security` 的 `SECURITY_ATTRIBUTES`），单 exe 的 CLI 模式需要
+# `AttachConsole`（`Win32_System_Console`）；其余 Win32 面沿用工作区声明。
+windows = { workspace = true, features = [
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+] }
