@@ -695,7 +695,8 @@ M6.5 只补 fr / de / es；以下语言**本轮不实施**，也不偷偷加 `La
   `pinfall-store` / `pinfall-pipeline` / `pinfall-app` 等因 `zstd-sys`、`libsqlite3-sys`、
   `aws-lc-sys` 需要 MSVC C 工具链，Linux 沙箱无法 `cargo clippy --target`（`apt` 也无网络装
   mingw）。`pinfall-app` 的 5 处 `cfg(windows)` 代码因此仍是**未交叉验证**部分，
-  只能等下一轮 Windows CI 定论。
+  只能等下一轮 Windows CI 定论。沙箱也没有 `pwsh`（`which pwsh` 为空、无 PowerShell 包），
+  `scripts/*.ps1` 只做过人工阅读，**未做 PowerShell parser 语法解析检查**。
 - 视觉基线（字号、对比度、浮窗微调）本轮按要求没有动；`docs/images/` 里的截图全部来自
   2026-12-12 的双 exe 旧候选，不能当作当前视觉基线。
 - 本沙箱是 Linux、无 GPU、无 Windows runner，不能执行这些验证，也没有 push/tag 授权。
@@ -717,6 +718,18 @@ Windows 打包依赖 MSVC 链接器、`+crt-static` 与 PowerShell 7；真机视
    （2026-12-15 在 Linux 上连续两次离线 build 一致：window=2026-12-10、docs=6、cells=3、
    keywords=5），但该值**尚未在 Windows 打包产物上复验**；若 runner 报不一致，
    以 runner 输出为准回填脚本，并检查是否有平台相关的 JSON 差异。
+   **复现验证（2026-12-15）**：用 `git worktree` 检出最后写入旧值的提交 `7b49062`（M5.2，
+   `KEYWORD_VERSION=0.2.0`，`Cargo.lock` 与当前逐字节相同），在 Linux 上
+   `cargo build -p pinfall-cli --offline --locked`（debug）后用同一份内嵌离线夹具连跑两次，
+   两次都得到 `73f9bc2acb804ddad49a4ec54558706bced4ff60fde06f376125b41e50865e45`，
+   与脚本原值逐字符一致 → digest 是「代码 + 离线夹具」的确定性函数，本轮重算方法可靠。
+   **但这个实验不能证明 Windows/Linux 数值一致**：旧值本身没有 Windows 出处——单 exe 打包
+   从未在 CI 执行、Linux 沙箱无 `pwsh`，`verify-package.ps1` 在任何环境都没有真正跑过，
+   旧值最可能是 M5.2 在 Linux 上直接跑 CLI 得到的。跨平台一致目前只有结构论证：
+   canonical JSON 只含 `algo_version`/`schema`/`window`/`generated_at`/`cells`/`keywords`/
+   `provenance`，`generated_at` 取窗口结束而非墙钟，不含路径、主机或平台字段；
+   `to_canonical_json` 固定键序、`round4` 后交给 serde_json 做最短往返格式化，
+   SHA-256 的输入因此与平台无关。真正的 Windows 复验仍只能等第一次打包执行。
 5. **发版前必须先升 workspace 版本（未修，需产品决策）**：`release.yml` 的 tag 校验要求
    tag 等于 `v[workspace.package].version`，而 `Cargo.toml` 当前是 `0.1.0`，
    已发布 tag 是 `v0.1.2`。因此现在推任何 `v*` tag 都会在 publish 前失败（`v0.1.0` 已被
