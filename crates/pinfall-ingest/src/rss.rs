@@ -7,6 +7,7 @@
 //! `RDF` → RSS 1.0、`feed` → Atom），`Transport` 只返回字节、不返回头。
 //! 因此 `application/xhtml+xml` 之类错误/古怪的 `Content-Type`（africanews）不会影响解析。
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -68,10 +69,13 @@ impl RssSource {
         since: DateTime<Utc>,
         limit: usize,
     ) -> Result<Vec<RawItem>> {
-        let feed = feed_rs::parser::parse(bytes).map_err(|err| IngestError::Feed {
-            url: self.url.to_string(),
-            message: err.to_string(),
-        })?;
+        // RSS 1.0 的 `dc:date` 可能被写出换行（science.org 实测），先归一空白再交给 feed-rs。
+        let normalized = normalize_dc_date_whitespace(bytes);
+        let feed =
+            feed_rs::parser::parse(normalized.as_ref()).map_err(|err| IngestError::Feed {
+                url: self.url.to_string(),
+                message: err.to_string(),
+            })?;
         let available = feed.entries.len();
         let fetched_at = Utc::now();
         let mut items = Vec::new();
@@ -159,6 +163,51 @@ impl RssSource {
             geo_hints: Vec::new(),
         })
     }
+}
+
+/// 把 `<dc:date>` 元素内部的 ASCII 空白压掉，其余字节原样返回。
+///
+/// 背景（2026-12-15 真实样本）：`science.org` 的 RSS 1.0 把日期写成
+/// `<dc:date>2026-12-14⏎T03:10:00⏎Z</dc:date>`，元素内部带换行；`feed-rs` 的时间解析器
+/// 对这种空白直接失败，10/10 条都被降级成 `BatchOnly`。RSS 1.0 的 `dc:date` 是 ISO 8601
+/// 文本，元素内部的空白没有语义，压掉不改变日期值。
+///
+/// 边界：只处理 `dc:date` 元素（含带属性的开标签），不动其他元素、属性与 CDATA 标记；
+/// 没有该元素时直接借用原字节，不做拷贝。
+fn normalize_dc_date_whitespace(bytes: &[u8]) -> Cow<'_, [u8]> {
+    const OPEN: &[u8] = b"<dc:date";
+    const CLOSE: &[u8] = b"</dc:date>";
+
+    fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        haystack.windows(needle.len()).position(|w| w == needle)
+    }
+
+    if find(bytes, OPEN).is_none() {
+        return Cow::Borrowed(bytes);
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut cursor = 0;
+    while let Some(offset) = find(&bytes[cursor..], OPEN) {
+        let start = cursor + offset;
+        let Some(tag_end) = find(&bytes[start..], b">") else {
+            break;
+        };
+        let content_start = start + tag_end + 1;
+        let Some(content_end) = find(&bytes[content_start..], CLOSE) else {
+            break;
+        };
+        out.extend_from_slice(&bytes[cursor..content_start]);
+        out.extend(
+            bytes[content_start..content_start + content_end]
+                .iter()
+                .copied()
+                .filter(|byte| !byte.is_ascii_whitespace()),
+        );
+        out.extend_from_slice(CLOSE);
+        cursor = content_start + content_end + CLOSE.len();
+    }
+    out.extend_from_slice(&bytes[cursor..]);
+    Cow::Owned(out)
 }
 
 /// 取条目正文链接：优先 `rel="alternate"`，其次无 `rel` 的第一条。
@@ -294,14 +343,13 @@ mod tests {
                     .map(|publisher| publisher.as_str()),
                 Some("science.org")
             );
-            // 真实样本的 `dc:date` 是 `2026-12-14\nT03:10:00\nZ`（元素内部有换行），
-            // feed-rs 的时间解析器因此失败 → 时间降级为 BatchOnly（docs/sources.md §8 第 16 条）。
-            // 这条断言记录的是**实测现状**：修掉那个问题时必须一起改。
+            // 真实样本的 `dc:date` 是 `2026-12-14\nT03:10:00\nZ`（元素内部有换行）：
+            // `normalize_dc_date_whitespace` 先压掉空白，feed-rs 才能解析成精确时间。
             assert_eq!(
-                items[0].published_at, None,
-                "science 的真实 dc:date 带换行，feed-rs 解析失败，尚未修复"
+                items[0].published_at.expect("dc:date").to_rfc3339(),
+                "2026-12-14T03:10:00+00:00"
             );
-            assert_eq!(items[0].time_quality, TimeQuality::BatchOnly);
+            assert_eq!(items[0].time_quality, TimeQuality::PreciselyPublished);
         }
 
         // 3) 干净的 `dc:date`（元素内无换行）能拿到精确时间：RSS 1.0 的日期字段本身可用。
@@ -416,6 +464,23 @@ mod tests {
             items[0].published_at.expect("pubDate").to_rfc3339(),
             "2026-12-15T06:20:06+00:00"
         );
+    }
+
+    /// `dc:date` 内的空白只在该元素内归一，其他字段的空白原样保留。
+    #[test]
+    fn dc_date_whitespace_is_normalized_only_inside_that_element() {
+        let input = b"<item><title>a  b</title><dc:date>\n2026-12-14\r\nT03:10:00\nZ\t</dc:date><description> keep  me </description></item>";
+        let normalized = normalize_dc_date_whitespace(input);
+        assert_eq!(
+            normalized.as_ref(),
+            b"<item><title>a  b</title><dc:date>2026-12-14T03:10:00Z</dc:date><description> keep  me </description></item>"
+        );
+        // 没有 dc:date 时直接借用原字节，不拷贝。
+        let plain = b"<rss><channel><item><title>t</title></item></channel></rss>";
+        assert!(matches!(
+            normalize_dc_date_whitespace(plain),
+            Cow::Borrowed(_)
+        ));
     }
 
     #[test]

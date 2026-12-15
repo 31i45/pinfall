@@ -92,7 +92,7 @@ M6.2 的排序原则（与 M6.1 一致，写进断言避免漂移）：
 | `wired` | WIRED | RSS 2.0 | `https://www.wired.com/feed/rss` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `technologyreview` | MIT Technology Review | RSS 2.0 | `https://www.technologyreview.com/feed/` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `ieee.spectrum` | IEEE Spectrum | RSS 2.0 | `https://spectrum.ieee.org/feeds/feed.rss` | en | 美国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
-| `science` | Science News | RSS 1.0（RDF） | `https://www.science.org/rss/news_current.xml` | en | 美国 | 公开 RSS（正文付费） | HTTP 200，`application/xml`，RDF 根，10 条 `<item>`（2026-12-15） | full | **PASS**（2026-12-15，但 `dc:date` 带换行导致时间降级，见 §8 第 16 条） |
+| `science` | Science News | RSS 1.0（RDF） | `https://www.science.org/rss/news_current.xml` | en | 美国 | 公开 RSS（正文付费） | HTTP 200，`application/xml`，RDF 根，10 条 `<item>`（2026-12-15） | full | **PASS**（2026-12-15） |
 | `nature` | Nature | RSS 1.0（RDF） | `https://www.nature.com/nature.rss` | en | 英国 | 公开 RSS（正文付费） | HTTP 200，`application/rss+xml`，RDF 根，75 条 `<item>`（2026-12-15） | full | **PASS**（2026-12-15） |
 | `stat` | STAT News | RSS 2.0 | `https://www.statnews.com/feed/` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `who.news` | WHO News | RSS 2.0 | `https://www.who.int/rss-feeds/news-english.xml` | en | 国际（WHO） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
@@ -453,7 +453,8 @@ cargo test -p pinfall-ingest --locked
 
 格式覆盖在 `crates/pinfall-ingest/src/rss.rs` 的单元测试里：
 `rdf_root_feed_is_parsed_with_entries`（RSS 1.0/RDF，用真实样本 `rss1/science.rdf`，
-断言 `FeedType::RSS1`、条目数与当前 `dc:date` 的时间质量）、
+断言 `FeedType::RSS1`、条目数与 `dc:date` 的精确时间）、
+`dc_date_whitespace_is_normalized_only_inside_that_element`（归一的作用域）、
 `rdf_item_without_link_is_dropped_by_feed_rs`（feed-rs 的已知限制）、
 `content_type_is_not_part_of_the_parse_path`（africanews 的真实
 `application/xhtml+xml` 响应照常按 RSS 解析）。
@@ -630,16 +631,19 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
     → `https://euobserver.com/feed/`。2026-12-15 实测新地址：HTTP 200、无重定向、
     `Content-Type: application/rss+xml`、20 条 `<item>`、11.7 万字节；解析器取到 20 条且首条
     时间精确到分钟。旧地址本轮未复测，改的是规范化后的公开 feed 路径，不是新增/删除来源。
-16. **新发现：`science` 的 `dc:date` 元素内部带换行，时间被降级为 BatchOnly（未修复）**：
+16. **已修复：`science` 的 `dc:date` 元素内部带换行，时间曾被降级为 BatchOnly**：
     真实响应里是 `<dc:date>2026-12-14⏎T03:10:00⏎Z</dc:date>`，`feed-rs` 的时间解析器对这种
-    空白直接失败 → `published_at = None`、`TimeQuality::BatchOnly`，10/10 条都受影响
-    （`nature` 的 `dc:date` 干净，日期可解析，只是只到日精度）。影响：这批文档不能按
-    `since` 过滤，时间口径退化成批次时间，热度窗口只能按批次算。
-    **最小修复方案（本轮按约定未改）**：在 `RssSource::parse_bytes` 调用 `feed-rs` 之前，
-    把 `<dc:date>` 元素内部的 ASCII 空白（`\r\n\t空格`）压掉再解析（约 20 行、只动这一种元素、
-    有真实夹具可断言 `PreciselyPublished`）；不改 `feed-rs`、不改 schema。
-    风险：改的是字节层预处理，必须用 `rss1/science.rdf` 做回归并保留「无换行样本仍精确」
-    的正向用例。`rss_root_feed_is_parsed_with_entries` 里已把当前 `published_at = None`
-    写成断言，修好后必须同步改这条断言与本节。
+    空白直接失败 → 修复前 `published_at = None`、`TimeQuality::BatchOnly`，10/10 条都受影响
+    （`nature` 的 `dc:date` 干净，日期可解析，只是只到日精度）。
+    **修复**：`RssSource::parse_bytes` 在交给 `feed-rs` 之前调用
+    `normalize_dc_date_whitespace`，只把 `<dc:date>` 元素内部的 ASCII 空白（`\r\n\t空格`）压掉；
+    其他元素、属性、CDATA 标记与其余字节原样保留（无 `dc:date` 时直接借用原字节，不拷贝）。
+    不改 `feed-rs`、不改 schema、不新增依赖。
+    **回归**：`rdf_root_feed_is_parsed_with_entries` 用真实夹具 `rss1/science.rdf` 断言
+    `published_at = 2026-12-14T03:10:00Z` 且 `TimeQuality::PreciselyPublished`；
+    干净日期仍为精确时间、完全缺日期的条目仍降级为 `BatchOnly`（两条对照用例）；
+    `dc_date_whitespace_is_normalized_only_inside_that_element` 断言归一的作用域。
+    **仍未验证**：修复只按 2026-12-15 抓到的这一份真实响应验证，没有重新联网复采样；
+    science 的其余日期形态（例如带时区偏移）未见过样本。
 
 
