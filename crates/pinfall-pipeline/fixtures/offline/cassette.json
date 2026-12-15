@@ -1,7 +1,7 @@
 {
   "source": "offline",
-        "publisher": "example.com",
-        "time_quality": "precisely_published",
+  "publisher": "example.com",
+  "time_quality": "precisely_published",
   "window": {
     "start_utc": "2026-12-10T00:00:00Z",
     "end_utc": "2026-12-11T00:00:00Z",
@@ -10,8 +10,8 @@
   "items": [
     {
       "source": "offline",
-        "publisher": "example.com",
-        "time_quality": "precisely_published",
+      "publisher": "example.com",
+      "time_quality": "precisely_published",
       "url": "https://example.com/news/tokyo-quake",
       "title": "Tokyo earthquake strikes central Japan",
       "summary": "A strong earthquake hit near Tokyo on Tuesday morning.",
@@ -19,13 +19,18 @@
       "lang_hint": "en",
       "fetched_at": "2026-12-10T08:05:00Z",
       "geo_hints": [
-        { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        {
+          "name": "Tokyo",
+          "lat": 35.6895,
+          "lon": 139.6917,
+          "feature": "city"
+        }
       ]
     },
     {
       "source": "offline",
-        "publisher": "example.com",
-        "time_quality": "precisely_published",
+      "publisher": "example.com",
+      "time_quality": "precisely_published",
       "url": "https://example.com/news/japan-tsunami",
       "title": "Japan tsunami warning after Tokyo quake",
       "summary": "Coastal areas issued tsunami advisories after the Tokyo earthquake.",
@@ -33,13 +38,18 @@
       "lang_hint": "en",
       "fetched_at": "2026-12-10T09:35:00Z",
       "geo_hints": [
-        { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        {
+          "name": "Tokyo",
+          "lat": 35.6895,
+          "lon": 139.6917,
+          "feature": "city"
+        }
       ]
     },
     {
       "source": "offline",
-        "publisher": "example.com",
-        "time_quality": "precisely_published",
+      "publisher": "example.com",
+      "time_quality": "precisely_published",
       "url": "https://example.com/news/dongjing-dizhen",
       "title": "东京地震后发布海啸预警",
       "summary": "东京附近发生地震，沿海地区发布海啸预警。",
@@ -47,13 +57,18 @@
       "lang_hint": "zh",
       "fetched_at": "2026-12-10T10:20:00Z",
       "geo_hints": [
-        { "name": "东京", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+        {
+          "name": "东京",
+          "lat": 35.6895,
+          "lon": 139.6917,
+          "feature": "city"
+        }
       ]
     },
     {
       "source": "offline",
-        "publisher": "example.com",
-        "time_quality": "precisely_published",
+      "publisher": "example.com",
+      "time_quality": "precisely_published",
       "url": "https://example.com/news/ukraine-ceasefire",
       "title": "Ukraine ceasefire talks resume",
       "summary": "Negotiators returned to the table for a new ceasefire round.",
@@ -61,13 +76,18 @@
       "lang_hint": "en",
       "fetched_at": "2026-12-10T12:05:00Z",
       "geo_hints": [
-        { "name": "Ukraine", "lat": 49.0, "lon": 32.0, "feature": "country" }
+        {
+          "name": "Ukraine",
+          "lat": 49.0,
+          "lon": 32.0,
+          "feature": "country"
+        }
       ]
     },
     {
       "source": "offline",
-        "publisher": "example.com",
-        "time_quality": "precisely_published",
+      "publisher": "example.com",
+      "time_quality": "precisely_published",
       "url": "https://example.com/news/wukelan-tinghuo",
       "title": "乌克兰停火谈判重启",
       "summary": "乌克兰方面确认新一轮停火谈判已经开始。",
@@ -75,13 +95,18 @@
       "lang_hint": "zh",
       "fetched_at": "2026-12-10T13:05:00Z",
       "geo_hints": [
-        { "name": "乌克兰", "lat": 49.0, "lon": 32.0, "feature": "country" }
+        {
+          "name": "乌克兰",
+          "lat": 49.0,
+          "lon": 32.0,
+          "feature": "country"
+        }
       ]
     },
     {
       "source": "offline",
-        "publisher": "example.com",
-        "time_quality": "precisely_published",
+      "publisher": "example.com",
+      "time_quality": "precisely_published",
       "url": "https://example.com/news/london-aftershock",
       "title": "London feels earthquake aftershock",
       "summary": "Residents in London reported mild shaking after the Tokyo quake.",
@@ -89,7 +114,12 @@
       "lang_hint": "en",
       "fetched_at": "2026-12-10T15:05:00Z",
       "geo_hints": [
-        { "name": "London", "lat": 51.5074, "lon": -0.1278, "feature": "city" }
+        {
+          "name": "London",
+          "lat": 51.5074,
+          "lon": -0.1278,
+          "feature": "city"
+        }
       ]
     }
   ],
@@ -108,7 +138,12 @@
         "fetched_at": "2026-12-10T08:05:00Z",
         "lang": "en",
         "geo_hints": [
-          { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+          {
+            "name": "Tokyo",
+            "lat": 35.6895,
+            "lon": 139.6917,
+            "feature": "city"
+          }
         ]
       }
     },
@@ -126,7 +161,12 @@
         "fetched_at": "2026-12-10T09:35:00Z",
         "lang": "en",
         "geo_hints": [
-          { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+          {
+            "name": "Tokyo",
+            "lat": 35.6895,
+            "lon": 139.6917,
+            "feature": "city"
+          }
         ]
       }
     },
@@ -144,7 +184,12 @@
         "fetched_at": "2026-12-10T10:20:00Z",
         "lang": "zh",
         "geo_hints": [
-          { "name": "东京", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+          {
+            "name": "东京",
+            "lat": 35.6895,
+            "lon": 139.6917,
+            "feature": "city"
+          }
         ]
       }
     },
@@ -162,7 +207,12 @@
         "fetched_at": "2026-12-10T12:05:00Z",
         "lang": "en",
         "geo_hints": [
-          { "name": "Ukraine", "lat": 49.0, "lon": 32.0, "feature": "country" }
+          {
+            "name": "Ukraine",
+            "lat": 49.0,
+            "lon": 32.0,
+            "feature": "country"
+          }
         ]
       }
     },
@@ -180,7 +230,12 @@
         "fetched_at": "2026-12-10T13:05:00Z",
         "lang": "zh",
         "geo_hints": [
-          { "name": "乌克兰", "lat": 49.0, "lon": 32.0, "feature": "country" }
+          {
+            "name": "乌克兰",
+            "lat": 49.0,
+            "lon": 32.0,
+            "feature": "country"
+          }
         ]
       }
     },
@@ -198,7 +253,12 @@
         "fetched_at": "2026-12-10T15:05:00Z",
         "lang": "en",
         "geo_hints": [
-          { "name": "London", "lat": 51.5074, "lon": -0.1278, "feature": "city" }
+          {
+            "name": "London",
+            "lat": 51.5074,
+            "lon": -0.1278,
+            "feature": "city"
+          }
         ]
       }
     }
@@ -217,11 +277,28 @@
         "fetched_at": "2026-12-10T08:05:00Z",
         "lang": "en",
         "geo_hints": [
-          { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+          {
+            "name": "Tokyo",
+            "lat": 35.6895,
+            "lon": 139.6917,
+            "feature": "city"
+          }
         ]
       },
       "places": [
-        { "place": { "kind": "city", "id": 1850147 }, "name_en": "Tokyo", "name_zh": "东京", "lat": 35.6895, "lon": 139.6917, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+        {
+          "place": {
+            "kind": "city",
+            "id": 1850147
+          },
+          "name_en": "Tokyo",
+          "name_zh": "东京",
+          "lat": 35.6895,
+          "lon": 139.6917,
+          "confidence": 0.95,
+          "method": "geo_hint_exact",
+          "rolled_up": false
+        }
       ]
     },
     {
@@ -237,11 +314,28 @@
         "fetched_at": "2026-12-10T09:35:00Z",
         "lang": "en",
         "geo_hints": [
-          { "name": "Tokyo", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+          {
+            "name": "Tokyo",
+            "lat": 35.6895,
+            "lon": 139.6917,
+            "feature": "city"
+          }
         ]
       },
       "places": [
-        { "place": { "kind": "city", "id": 1850147 }, "name_en": "Tokyo", "name_zh": "东京", "lat": 35.6895, "lon": 139.6917, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+        {
+          "place": {
+            "kind": "city",
+            "id": 1850147
+          },
+          "name_en": "Tokyo",
+          "name_zh": "东京",
+          "lat": 35.6895,
+          "lon": 139.6917,
+          "confidence": 0.95,
+          "method": "geo_hint_exact",
+          "rolled_up": false
+        }
       ]
     },
     {
@@ -257,11 +351,28 @@
         "fetched_at": "2026-12-10T10:20:00Z",
         "lang": "zh",
         "geo_hints": [
-          { "name": "东京", "lat": 35.6895, "lon": 139.6917, "feature": "city" }
+          {
+            "name": "东京",
+            "lat": 35.6895,
+            "lon": 139.6917,
+            "feature": "city"
+          }
         ]
       },
       "places": [
-        { "place": { "kind": "city", "id": 1850147 }, "name_en": "Tokyo", "name_zh": "东京", "lat": 35.6895, "lon": 139.6917, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+        {
+          "place": {
+            "kind": "city",
+            "id": 1850147
+          },
+          "name_en": "Tokyo",
+          "name_zh": "东京",
+          "lat": 35.6895,
+          "lon": 139.6917,
+          "confidence": 0.95,
+          "method": "geo_hint_exact",
+          "rolled_up": false
+        }
       ]
     },
     {
@@ -277,11 +388,28 @@
         "fetched_at": "2026-12-10T12:05:00Z",
         "lang": "en",
         "geo_hints": [
-          { "name": "Ukraine", "lat": 49.0, "lon": 32.0, "feature": "country" }
+          {
+            "name": "Ukraine",
+            "lat": 49.0,
+            "lon": 32.0,
+            "feature": "country"
+          }
         ]
       },
       "places": [
-        { "place": { "kind": "country", "id": "UA" }, "name_en": "Ukraine", "name_zh": "乌克兰", "lat": 49.0, "lon": 32.0, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+        {
+          "place": {
+            "kind": "country",
+            "id": "UA"
+          },
+          "name_en": "Ukraine",
+          "name_zh": "乌克兰",
+          "lat": 49.0,
+          "lon": 32.0,
+          "confidence": 0.95,
+          "method": "geo_hint_exact",
+          "rolled_up": false
+        }
       ]
     },
     {
@@ -297,11 +425,28 @@
         "fetched_at": "2026-12-10T13:05:00Z",
         "lang": "zh",
         "geo_hints": [
-          { "name": "乌克兰", "lat": 49.0, "lon": 32.0, "feature": "country" }
+          {
+            "name": "乌克兰",
+            "lat": 49.0,
+            "lon": 32.0,
+            "feature": "country"
+          }
         ]
       },
       "places": [
-        { "place": { "kind": "country", "id": "UA" }, "name_en": "Ukraine", "name_zh": "乌克兰", "lat": 49.0, "lon": 32.0, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+        {
+          "place": {
+            "kind": "country",
+            "id": "UA"
+          },
+          "name_en": "Ukraine",
+          "name_zh": "乌克兰",
+          "lat": 49.0,
+          "lon": 32.0,
+          "confidence": 0.95,
+          "method": "geo_hint_exact",
+          "rolled_up": false
+        }
       ]
     },
     {
@@ -317,11 +462,28 @@
         "fetched_at": "2026-12-10T15:05:00Z",
         "lang": "en",
         "geo_hints": [
-          { "name": "London", "lat": 51.5074, "lon": -0.1278, "feature": "city" }
+          {
+            "name": "London",
+            "lat": 51.5074,
+            "lon": -0.1278,
+            "feature": "city"
+          }
         ]
       },
       "places": [
-        { "place": { "kind": "city", "id": 2643743 }, "name_en": "London", "name_zh": "伦敦", "lat": 51.5074, "lon": -0.1278, "confidence": 0.95, "method": "geo_hint", "rolled_up": false }
+        {
+          "place": {
+            "kind": "city",
+            "id": 2643743
+          },
+          "name_en": "London",
+          "name_zh": "伦敦",
+          "lat": 51.5074,
+          "lon": -0.1278,
+          "confidence": 0.95,
+          "method": "geo_hint_exact",
+          "rolled_up": false
+        }
       ]
     }
   ],
@@ -463,7 +625,7 @@
     }
   },
   "heatfield": {
-    "algo_version": "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0",
+    "algo_version": "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0",
     "cells": [
       {
         "baseline": {

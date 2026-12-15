@@ -341,7 +341,7 @@ snapshot-<granularity>-<YYYYMMDDTHHMMSS[.nnnnnnnnn]Z>-<YYYYMMDDTHHMMSS[.nnnnnnnn
 
 每个快照记录：
 
-- `algo_version`：当前为 `heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0`（四段），由 `AlgoVersion::current()` 生成；
+- `algo_version`：当前为 `heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0`（四段），由 `AlgoVersion::current()` 生成；
 - `config_hash`：`canonical_digest(&HeatConfig)`；
 - `digest`：canonical JSON 的 SHA256。
 

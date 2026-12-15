@@ -163,6 +163,10 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 - **只用 GKG**，因为它能给出 `geo_hints`（S2 锚定的重要输入），且是稳定可回放的文件；
 - 标题一律取 `V2ExtrasXML` 的 `<PAGE_TITLE>`；**缺失即丢弃该记录**并计入
   `GkgSkips::no_title`，绝不拿 `THEMES`、`V2Persons` 拼一个假标题；
+- 地理线索取 `V2Locations`：`类型#全名#国家码#ADM1#ADM2#纬度#经度#FeatureID#偏移`。**第 3 段是 FIPS 10-4
+  国家码**（夹具中实际出现 `JA`/`KS`/`CH`/`IR`/`TW`/`US`），采集层用一张显式最小映射表转成 ISO 3166-1
+  （`JA→JP`、`KS→KR`、`CH→CN`、`UK→GB`、`GM→DE`、`SF→ZA` 等）；表外码保留 `None`，不猜测。
+  该国家码写入 `GeoHint.country`，交给 S2 做「名称/坐标/国家码」一致性判定；
 - 发布者取**第 3 列 `SourceCommonName`** 并规范化为 `PublisherId`（小写域名、去 `www.`）；
   该列为空或不是合法域名时保留 `None`，由 S1 规范化阶段回退到文章 URL 的 host；
 - 时间优先取 `V2ExtrasXML` 的 `<PAGE_PRECISEPUBTIMESTAMP>`（标记 `PreciselyPublished`），

@@ -121,7 +121,41 @@ ISO2 + 中文理由 + 过期检测）保留为空表，未来若出现真实缺�
 | 已撤销国家代码 | 2 | AN、CS | GeoNames `countryInfo.txt` 保留的历史代码（荷属安地列斯 2010 年解体、塞尔维亚和黑山 2006 年解体），城市表没有对应记录 |
 | 无人属地 | 5 | BV、HM、IO、TK、UM | 无常住居民，`cities15000` 与 Natural Earth populated places 都没有城市记录 |
 
-## 5. 已知边界
+## 5. 锚定置信度与中文边界（M2.3）
+
+地名库覆盖只保证「地名存在」，不保证「命中可信」。M2.3 把可信度拆成可解释的等级
+（`crates/pinfall-geo/src/anchor.rs`、`matcher.rs`，金样 `fixtures/geo/golden_titles.json`）：
+
+| 情形 | 输出 | 置信度 | `AnchorMethod` |
+|---|---|---|---|
+| 线索名称精确命中且国家码一致 | 城市 | 0.95 | `geo_hint_exact` |
+| 线索坐标距城市 ≤ 15 km（按国家过滤） | 城市 | 0.90 | `geo_hint_near` |
+| 15 km 到 `hint_radius_km`（默认 50） | 城市 | 0.75 | `geo_hint_approx` |
+| 只有国家码 / 国家或行政区名称 / 坐标过远 | 国家 | 0.90 | `geo_hint_country` |
+| 名称命中城市但国家码冲突，且正文有该城市国家/省份上下文 | 城市 + 国家码国家 | 0.55 + 0.90 | `geo_hint_conflict`（`country_conflict = true`） |
+| 名称命中城市但国家码冲突，正文无上下文 | 仅国家码国家 | 0.90 | `geo_hint_country` |
+| 人口回退/同名消歧无法定到唯一城市 | 先 0.40，随后按 `< 0.5` 上卷国家 | 0.40 | `country_rollup`（`rolled_up = true`） |
+
+`hint_radius_km` 来自 `assets/heat.config.v2.json`（50 km），通过
+`GazetteerAnchorer::with_hint_radius_km` 可收窄；坐标超出半径时不产城市，有国家码则只产国家。
+
+中文没有空格，两字别名（中山、长安、新华、人民…）必须靠边界规则约束：
+
+- 后接行政后缀（市/区/县/州/省/镇/乡/村/岛/港/府/郡/旗/盟）时放行，例如 `中山市`、`中山区`；
+- 后接场所/机构后缀（路/街/园/报/网/社/台/视/刊/邮…）时拒绝，例如 `中山路`、`纽约时报`；
+- 命中落在媒体名内部（新华社、新华网、人民网、中新网、央视、纽约时报、华盛顿邮报…）时拒绝；
+- 拉丁侧紧跟出版词（Times/Post/Journal/Tribune/Herald/Chronicle/Gazette/Press…）时拒绝，
+  例如 `New York Times`、`Washington Post`。
+
+**本轮没有接入 jieba**：`jieba-rs` 已在 workspace 声明，但把它加进 `pinfall-geo` 会改写
+`Cargo.lock`（本任务禁止），因此按预案退回「长度 ≥ 3 放行 + 两字歧义表 + 行政后缀白名单」的
+确定性规则。规则全部是常量表，跨平台字节一致，不依赖分词词典版本。
+
+通用 ccTLD（`.ai/.io/.tv/.fm/.me/.co/.cc`）只作弱信号：不参与同名城市上下文加分（+2），
+也不加置信度（+0.04）。`golden_titles.json` 的 `en-ai-not-anguilla`、`en-tv-not-tuvalu`、
+`en-media-tld-no-place` 与 `anchor::tests::generic_tld_adds_no_media_confidence` 共同约束这一点。
+
+## 6. 已知边界
 
 - **首府覆盖 191/252**，缺口全部在例外清单里：40 项是分辨率与服务端归属的事实
   （单格国家、海岸河口国界、争议区），21 项是「地图没有该 ISO2」或「地名库没有首府」。
@@ -133,7 +167,7 @@ ISO2 + 中文理由 + 过期检测）保留为空表，未来若出现真实缺�
   断言拦得住空名，但拦不住「中文名其实是英文」；中文翻译覆盖属于地名库质量问题，
   不在地理覆盖断言范围内。
 
-## 6. 复现
+## 7. 复现
 
 ```powershell
 cargo test -p pinfall-mapgen -p pinfall-geo --locked

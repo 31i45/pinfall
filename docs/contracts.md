@@ -25,7 +25,7 @@
 | `lang` | `Lang`（Zh/En/Unknown）与脚本判定 |
 | `time` | `Granularity`、`Window`（UTC、左闭右开） |
 | `text` | `nfc`、`collapse_whitespace`、`normalize_title` |
-| `item` | `RawItem`、`NormalizedDocument`、`TimeQuality`、`PlaceMention`、`AnchoredDocument`、`AnchorMethod`、`GeoHint` |
+| `item` | `RawItem`、`NormalizedDocument`、`TimeQuality`、`PlaceMention`（含 `country_conflict`）、`AnchoredDocument`、`AnchorMethod`、`GeoHint`（含 `country`） |
 | `keyword` | `KeywordSummary`、`KeywordSet` |
 | `heat` | `HeatField`、`HeatCell`、`Breakdown`、`CellBaseline`、`StateBasis`、`Normalization`、`ComponentKey`、`Provenance`、`Baseline`、`HeatInput`、`HotState`、`Trend`、排序函数 |
 | `grid` | `GridAsset`、`GridLevel`、`GridMeta`、`CellKind`、PFGRID v1 编解码 |
@@ -99,8 +99,10 @@ pub struct CellBaseline {
 - `lat` ∈ `[-90,90]`、`lon` ∈ `[-180,180]`、`breakdown.concentration_raw ≥ 0`、`velocity_z` 有限且已量化。
 - `baseline` 自洽：`mean_coverage/std_coverage ≥ 0` 且已量化；`zero_windows ≤ windows`；
   `state_basis` 与 `windows/zero_windows/std_coverage` 必须一致（`NoBaseline` → `windows == 0`；
-  `NoHistory` → `zero_windows == windows > 0`；`ThinHistory` → `0 < history_windows`；
-  `Statistical` → `std_coverage > 0`；`EventOnly` → `std_coverage == 0`）。
+  `NoHistory` → `zero_windows == windows > 0`；`ThinHistory` → `0 < history_windows` 且
+  `windows < provenance.min_history_windows`；`Statistical` → `std_coverage > 0` 且
+  `windows >= provenance.min_history_windows`；`EventOnly` → `std_coverage == 0` 且
+  `windows >= provenance.min_history_windows`）。伪造 `state_basis` 必须被 `validate` 拒绝。
   `z_saturated` 只允许出现在零方差历史，且必须与 `velocity_z != 0` 一致。
 - `state == Erupting` 时 `state_basis` 必须是 `Statistical` 或 `EventOnly`；`state == New` 时
   `history_windows == 0`。二者矛盾都是硬失败。
@@ -176,6 +178,9 @@ pub struct CellBaseline {
 - 热度配置从 `assets/heat.config.v1.json`（`schema=1`）换成 `assets/heat.config.v2.json`（`schema=2`）；
   代码只加载 v2，`config_hash` 随之变化，旧快照会以 `ConfigHashMismatch` 被拒绝。v1 文件保留为
   显式拒绝用例，不手工修改。
+- **M2.3**：`geo` 段由 `0.2.0` 升到 `0.3.0`（地理置信度分级、国家码、上卷与中文边界），
+  `hint_radius_km` 由死字段变成锚定器实际使用的半径（默认 50 km）。旧快照同样被四段版本校验
+  显式拒绝，旧库仍需重建。
 
 ## 4. 关键词与中间结构
 
@@ -202,7 +207,14 @@ RawItem            (S1 采集：原始 URL/标题/时间/语言提示/publisher?
   → 快照               (S8 持久化)
 ```
 
-`AnchorMethod::base_confidence`：`GeoHint 0.95 / ExactAlias 0.90 / OfficialTranslation 0.85 / PartialMatch 0.60 / CountryRollup 0.40`。最终置信度 `< 0.5` 必须上卷到国家层级并置 `rolled_up = true`，禁止伪造精确城市。
+`AnchorMethod::base_confidence`：`GeoHintExact 0.95 / GeoHintNear 0.90 / GeoHintCountry 0.90 / OfficialTranslation 0.85 / GeoHintApprox 0.75 / PartialMatch 0.60 / GeoHintConflict 0.55 / CountryRollup 0.40`。
+来源地理线索的置信度分级（`GeoHint` 增 `country: Option<CountryCode>`，GDELT 的 FIPS 10-4 在采集层映射为 ISO，未知码保留 `None` 不猜）：
+名称精确命中且国家码一致 → 城市 0.95 `geo_hint_exact`；国家码冲突 → 只产国家 0.90 `geo_hint_country` 并抑制城市，
+仅当正文同时出现该城市所属国家/省份上下文时才以 0.55 `geo_hint_conflict` 保留城市并置 `country_conflict = true`；
+坐标最近城市（必须按国家过滤）≤ 15 km → 0.90 `geo_hint_near`，15 km 到 `hint_radius_km`（默认 50）→ 0.75
+`geo_hint_approx`，超过半径不产城市；只有国家码 → 只产国家 0.90，禁止再造城市。
+人口回退/歧义消解产生的城市以 0.40 进入上卷通道；最终置信度 `< 0.5` 必须上卷到国家层级并置 `rolled_up = true`，
+禁止伪造精确城市。通用 ccTLD（`.ai/.io/.tv/.fm/.me/.co/.cc`）只作弱信号，不提供媒体国上下文分与置信度加成。
 
 ## 5. Trait 语义
 

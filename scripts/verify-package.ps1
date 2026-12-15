@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Zip,
     [Parameter(Mandatory = $true)][string]$Work,
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
-    [string]$ExpectedBuildDigest = 'bd5368e80e4ce85f29d285dedfa96348ff527e8a93524c6c21c1478cd15fa0ad'
+    [string]$ExpectedBuildDigest = '73f9bc2acb804ddad49a4ec54558706bced4ff60fde06f376125b41e50865e45'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -127,7 +127,7 @@ try {
     }
     $heatfieldPath = Join-Path $smoke 'data/out/pinfall-day-20261210-heatfield.json'
     $field = Get-Content -LiteralPath $heatfieldPath -Raw | ConvertFrom-Json
-    if ($field.schema -ne 3 -or $field.algo_version -ne 'heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0') {
+    if ($field.schema -ne 3 -or $field.algo_version -ne 'heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0') {
         throw "Unexpected exported HeatField version: $($field.algo_version)"
     }
     if ($null -eq $field.provenance -or $null -eq $field.cells[0].raw_score -or
