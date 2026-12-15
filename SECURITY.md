@@ -33,7 +33,7 @@ Pinfall 是一个纯本地的桌面应用：没有账号、没有遥测、没有
 ## 网络边界
 
 - 默认无参数启动会运行一次实时采集：只访问配置中的 HTTPS RSS/Atom 来源，
-  使用配置的 User-Agent，10 秒超时、不重试。
+  使用配置的 User-Agent，5 秒超时、不重试（app 预设 8 个 RSS）。
 - GDELT 2.0 GKG 只在显式 `--live --sources-preset full` 或 `--sources` 时访问；
   按日窗口会下载当天全部批次，耗时明显更长。
 - `--demo` 与显式 `--db`/`.json` 查看不主动联网。

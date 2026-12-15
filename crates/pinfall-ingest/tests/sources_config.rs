@@ -151,7 +151,11 @@ fn app_config_is_a_fast_rss_only_subset() {
 
     assert!(!config.sources.is_empty(), "桌面配置不能是空清单");
     assert!(!config.retry_once, "桌面默认不应重试不可达来源");
-    assert!(config.timeout_secs <= 15, "桌面默认超时必须足够短");
+    assert_eq!(
+        config.timeout_secs, 5,
+        "8 个源 × 5 秒 + 全局排队必须压在 45 秒刷新预算内"
+    );
+    assert_eq!(config.enabled_sources().count(), 8, "桌面默认覆盖 8 个源");
     for source in &config.sources {
         assert!(
             matches!(source, SourceConfig::Rss { .. }),
@@ -163,6 +167,55 @@ fn app_config_is_a_fast_rss_only_subset() {
             source.id()
         );
     }
+}
+
+/// M6.1 冻结的完整清单：8 个桌面 RSS + 8 个完整清单专用 RSS + GDELT GKG。
+///
+/// 这个集合是显式决策，不是「配置里碰巧有什么」：删源、加源都必须同时改这里与
+/// `docs/sources.md` §2，避免配置与文档各说各话。
+#[test]
+fn source_inventory_matches_the_m6_1_decision() {
+    let config = example_config();
+    let ids = config
+        .sources
+        .iter()
+        .map(|source| source.id())
+        .collect::<BTreeSet<_>>();
+
+    let expected: BTreeSet<&str> = [
+        // 桌面 app 预设的 8 个 RSS
+        "people.world",
+        "chinanews.scroll",
+        "xinhua.world",
+        "npr.world",
+        "france24.world",
+        "unnews.all",
+        "yonhap.en",
+        "sbs.news",
+        // 只在完整清单里使用的 8 个 RSS
+        "thenational.all",
+        "africanews.all",
+        "globalnews.world",
+        "euobserver.all",
+        "japantoday.all",
+        "arstechnica.all",
+        "who.news",
+        "thelocal.de",
+        // 开放数据
+        "gdelt.gkg",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(ids, expected, "完整清单与 M6.1 冻结的 17 个源不一致");
+
+    for removed in ["bbc.world", "guardian.world", "aljazeera.all"] {
+        assert!(
+            !ids.contains(removed),
+            "{removed} 当前网络不可达，必须移出内置清单（证据保留在 docs/sources.md §2.2）"
+        );
+    }
+    assert_eq!(config.timeout_secs, 5);
+    assert!(!config.retry_once);
 }
 
 #[test]

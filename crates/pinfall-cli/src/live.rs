@@ -19,7 +19,9 @@ use crate::{CliError, SourcePreset};
 /// 完整采集配置：编译期内嵌，与 S1 文档一致的全量示例。
 const DEFAULT_SOURCES: &str = include_str!("../../../fixtures/ingest/sources.example.json");
 
-/// 桌面默认采集配置：只用可达 RSS，10 秒超时且不重试，避免启动被 GDELT 全天批次拖住。
+/// 桌面默认采集配置：只用可达 RSS，5 秒超时且不重试，避免启动被 GDELT 全天批次拖住。
+///
+/// 8 个源 × 5 秒 + 全局 4 QPS 排队（7 × 250ms）≈ 42 秒，必须压在桌面 45 秒刷新预算内。
 const APP_SOURCES: &str = include_str!("../../../fixtures/ingest/sources.app.json");
 
 /// 从采集配置装配一条完整的线上流水线。
@@ -47,9 +49,9 @@ pub fn pipeline(sources: Option<&Path>, preset: SourcePreset) -> Result<Pipeline
     for source in collector.sources() {
         pipeline = pipeline.with_shared_source(source.clone());
     }
-    if preset == SourcePreset::App {
-        pipeline = pipeline.with_partial_sources(true);
-    }
+    // M6.1：完整清单与桌面清单都允许单源失败，避免一个不可达来源整批中止；
+    // 全部来源都失败时 `collect_with` 仍返回第一个错误，不会静默产出空快照。
+    pipeline = pipeline.with_partial_sources(true);
     Ok(pipeline)
 }
 
@@ -93,12 +95,72 @@ mod tests {
         let config = IngestConfig::from_json(APP_SOURCES).expect("内嵌桌面配置必须可解析");
         assert!(config.enabled_sources().next().is_some());
         assert!(!config.retry_once, "桌面默认不应重试不可达来源");
-        assert!(config.timeout_secs <= 15);
+        assert_eq!(
+            config.timeout_secs, 5,
+            "8 个源 × 5 秒必须压在桌面 45 秒刷新预算内"
+        );
         assert!(
             config
                 .enabled_sources()
                 .all(|source| matches!(source, pinfall_ingest::SourceConfig::Rss { .. })),
             "桌面默认只使用 RSS，避免 GDELT 全天批次拖慢启动"
+        );
+        assert_eq!(config.enabled_sources().count(), 8, "桌面默认覆盖 8 个源");
+        let ids = config
+            .enabled_sources()
+            .map(|source| source.id())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            [
+                "people.world",
+                "chinanews.scroll",
+                "xinhua.world",
+                "npr.world",
+                "france24.world",
+                "unnews.all",
+                "yonhap.en",
+                "sbs.news",
+            ]
+        );
+    }
+
+    #[test]
+    fn embedded_full_sources_drop_unreachable_feeds_and_keep_gdelt() {
+        let config =
+            IngestConfig::from_json(DEFAULT_SOURCES).expect("内嵌完整采集配置必须可解析");
+        assert!(!config.retry_once, "完整清单也不重试");
+        assert_eq!(config.timeout_secs, 5, "完整清单与桌面共用 5 秒超时");
+        let ids = config
+            .enabled_sources()
+            .map(|source| source.id())
+            .collect::<Vec<_>>();
+        for removed in ["bbc.world", "guardian.world", "aljazeera.all"] {
+            assert!(
+                !ids.contains(&removed),
+                "当前网络不可达的 {removed} 不应留在完整清单里"
+            );
+        }
+        for added in [
+            "thenational.all",
+            "africanews.all",
+            "globalnews.world",
+            "euobserver.all",
+            "japantoday.all",
+            "arstechnica.all",
+            "who.news",
+            "thelocal.de",
+        ] {
+            assert!(ids.contains(&added), "完整清单缺少本轮新增来源 {added}");
+        }
+        assert!(ids.contains(&"gdelt.gkg"), "完整清单必须保留 GDELT GKG");
+        assert_eq!(
+            config
+                .enabled_sources()
+                .filter(|source| matches!(source, pinfall_ingest::SourceConfig::GdeltGkg { .. }))
+                .count(),
+            1,
+            "完整清单只保留一个 GDELT 源"
         );
     }
 }

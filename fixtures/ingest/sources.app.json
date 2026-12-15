@@ -1,7 +1,7 @@
 {
   "version": 1,
   "user_agent": "Pinfall/0.2 (contact: maintainer@pinfall.tools)",
-  "timeout_secs": 10,
+  "timeout_secs": 5,
   "retry_once": false,
   "rate_limit": {
     "per_domain_qps": 1.0,
@@ -25,14 +25,14 @@
     },
     {
       "kind": "rss",
-      "id": "npr.world",
-      "url": "https://feeds.npr.org/1004/rss.xml",
+      "id": "xinhua.world",
+      "url": "https://www.xinhuanet.com/english/rss/worldrss.xml",
       "lang_hint": "en"
     },
     {
       "kind": "rss",
-      "id": "unnews.all",
-      "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+      "id": "npr.world",
+      "url": "https://feeds.npr.org/1004/rss.xml",
       "lang_hint": "en"
     },
     {
@@ -43,8 +43,20 @@
     },
     {
       "kind": "rss",
-      "id": "xinhua.world",
-      "url": "https://www.xinhuanet.com/english/rss/worldrss.xml",
+      "id": "unnews.all",
+      "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "yonhap.en",
+      "url": "https://en.yna.co.kr/RSS/news.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "sbs.news",
+      "url": "https://www.sbs.com.au/news/feed",
       "lang_hint": "en"
     }
   ]

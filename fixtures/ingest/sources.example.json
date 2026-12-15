@@ -1,8 +1,8 @@
 {
   "version": 1,
   "user_agent": "Pinfall/0.2 (contact: maintainer@pinfall.tools)",
-  "timeout_secs": 30,
-  "retry_once": true,
+  "timeout_secs": 5,
+  "retry_once": false,
   "rate_limit": {
     "per_domain_qps": 0.5,
     "global_qps": 2.0
@@ -13,20 +13,20 @@
   "sources": [
     {
       "kind": "rss",
-      "id": "bbc.world",
-      "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
-      "lang_hint": "en"
+      "id": "people.world",
+      "url": "https://www.people.com.cn/rss/world.xml",
+      "lang_hint": "zh"
     },
     {
       "kind": "rss",
-      "id": "guardian.world",
-      "url": "https://www.theguardian.com/world/rss",
-      "lang_hint": "en"
+      "id": "chinanews.scroll",
+      "url": "https://www.chinanews.com.cn/rss/scroll-news.xml",
+      "lang_hint": "zh"
     },
     {
       "kind": "rss",
-      "id": "aljazeera.all",
-      "url": "https://www.aljazeera.com/xml/rss/all.xml",
+      "id": "xinhua.world",
+      "url": "https://www.xinhuanet.com/english/rss/worldrss.xml",
       "lang_hint": "en"
     },
     {
@@ -49,21 +49,63 @@
     },
     {
       "kind": "rss",
-      "id": "xinhua.world",
-      "url": "https://www.xinhuanet.com/english/rss/worldrss.xml",
+      "id": "yonhap.en",
+      "url": "https://en.yna.co.kr/RSS/news.xml",
       "lang_hint": "en"
     },
     {
       "kind": "rss",
-      "id": "people.world",
-      "url": "https://www.people.com.cn/rss/world.xml",
-      "lang_hint": "zh"
+      "id": "sbs.news",
+      "url": "https://www.sbs.com.au/news/feed",
+      "lang_hint": "en"
     },
     {
       "kind": "rss",
-      "id": "chinanews.scroll",
-      "url": "https://www.chinanews.com.cn/rss/scroll-news.xml",
-      "lang_hint": "zh"
+      "id": "thenational.all",
+      "url": "https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "africanews.all",
+      "url": "https://www.africanews.com/feed/rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "globalnews.world",
+      "url": "https://globalnews.ca/world/feed/",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "euobserver.all",
+      "url": "https://euobserver.com/rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "japantoday.all",
+      "url": "https://japantoday.com/feed/atom",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "arstechnica.all",
+      "url": "https://feeds.arstechnica.com/arstechnica/index",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "who.news",
+      "url": "https://www.who.int/rss-feeds/news-english.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "thelocal.de",
+      "url": "https://www.thelocal.de/feeds/rss.php",
+      "lang_hint": "en"
     },
     {
       "kind": "gdelt_gkg",

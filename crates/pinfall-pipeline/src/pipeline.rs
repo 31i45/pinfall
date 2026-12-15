@@ -134,8 +134,9 @@ impl Pipeline {
 
     /// 单个来源失败时是否继续使用其余来源。
     ///
-    /// 默认关闭：CLI 全量构建保持严格，任一来源失败即失败。桌面默认实时模式
-    /// 打开它，避免一个不可达 RSS 让整次启动没有数据；全部来源都失败时仍然报错。
+    /// 默认关闭：库本身仍提供严格语义，任一来源失败即失败。M6.1 起 CLI 的
+    /// `--live` 装配（`live::pipeline`）对 `app`/`full` 两个预设都打开它，
+    /// 避免一个不可达来源让整次构建没有数据；全部来源都失败时仍然报错。
     pub fn with_partial_sources(mut self, allow: bool) -> Self {
         self.allow_partial_sources = allow;
         self

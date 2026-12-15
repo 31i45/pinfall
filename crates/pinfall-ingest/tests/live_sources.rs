@@ -7,7 +7,8 @@
 //!
 //! 约定：
 //! - 只请求 `fixtures/ingest/sources.example.json` 里配置的公开地址，不使用代理；
-//! - `User-Agent` 取自配置（必须能表明身份），单源超时 10 秒、不重试；
+//! - `User-Agent` 取自配置（必须能表明身份），单源超时 10 秒、不重试
+//!   （验收比运行期配置的 5 秒更宽松，避免把「慢但可达」误判成 FAIL）；
 //! - 报告型：单个源失败不算错误（大陆网络到部分国际源本来就不通），
 //!   但**全部失败**说明网络或清单整体失效，测试直接失败并列出明细。
 
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use pinfall_ingest::{IngestConfig, IngestError, Transport, UreqTransport};
 
-/// 单源超时：与 `docs/sources.md` §7.5 的验收口径一致。
+/// 单源超时：与 `docs/sources.md` §7.3 的验收口径一致。
 const LIVE_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn example_config() -> IngestConfig {

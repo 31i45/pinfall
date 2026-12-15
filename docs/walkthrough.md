@@ -54,7 +54,7 @@
 | 地图 | Natural Earth 1:50m 国家多边形栅格化为 1°（360×180）与 0.5°（720×360）两档，并按 1:50m `lakes` 扣除水体（扣湖后陆地 1° 22,595 格、0.5° 88,762 格）；小于 1/4 格的岛礁不按面积生成；Somaliland、N. Cyprus、Siachen 记为「陆地无国家」（索引 1）；LABEL_X/LABEL_Y 最小可见性保证每国至少 1 格（单格国家 1° 79 个、0.5° 62 个）；`--verify` 仍只校验 6 个城市与 3 个岛屿；单格国家的形状压缩与 61 个首府例外是分辨率事实，见 [backlog.md](backlog.md) 第 9、10 项 | [map-asset.md](map-asset.md) §5、§6、§7、§10 |
 | 国家 | 资产国家表含 237 个 ISO2，1°/0.5° 两档均 237/237 至少一格 | `assets/world.grid.v1.meta.json`、[geo-coverage.md](geo-coverage.md)、[map-asset.md](map-asset.md) §5 |
 | 城市 | 源为 GeoNames `cities15000` 共 34,274 行（人口 ≥ 1.5 万或首都），另有 Natural Earth populated places 与 admin1；**没有 admin2/区县**（是否补区县见 [backlog.md](backlog.md) 第 8 项） | [prep.rs](../crates/pinfall-geo/src/prep.rs) |
-| 来源 | 内置 10 个源：BBC World、Guardian World、Al Jazeera、NPR World、France 24、UN News、新华网英文、人民网、中国新闻网、GDELT GKG；2026-12-12 实测 7 个可达，BBC/Guardian/Al Jazeera 直连超时且无夹具（**不是主要来源全覆盖**；三个源的复测与处置见 [backlog.md](backlog.md) 第 13 项）。桌面默认 `app` 预设只取其中 6 个 RSS，不含 GDELT | [sources.md](sources.md) §2 |
+| 来源 | 内置完整清单 17 个源（16 RSS + GDELT GKG）。桌面 `app` 预设 8 个 RSS：人民网、中国新闻网、新华网英文、NPR、France 24、UN News、韩联社英文、SBS Australia；`full` 另含 The National、Africanews、Global News Canada、EUobserver、Japan Today、Ars Technica、WHO News、The Local Germany 与 GDELT。2026-12-12 实测旧源 7 个可达；M6.1 新增 10 个源在 Linux 沙箱**未复测**（只有来源审计记录）；BBC / Guardian / Al Jazeera 已因 0/3 可达移出清单（证据见 [sources.md](sources.md) §2.2）。**不是全球覆盖**：8 源是当前网络下的最小可信集，14–15 源必须并发（M6.2） | [sources.md](sources.md) §2 |
 | 窗口完整性 | 构建合并库内同窗口文档与本次抓取文档（按 `DocId` 去重，本次优先）；桌面端右下显示完整/部分/未知三态覆盖摘要，旧数据与文件源显示「未知」 | [pipeline.rs](../crates/pinfall-pipeline/src/pipeline.rs)、[store.rs](../crates/pinfall-store/src/store.rs)、[app.rs](../crates/pinfall-app/src/app.rs) |
 | 冷启动 | **历史候选（2026-12-12 双 exe 旧候选）**：release 两轮复测中位数 526 ms（内嵌演示）/ 730–748 ms（八日真实库）；原计划目标 `< 400 ms` 未达成，预算已在 [performance.md](performance.md) §0.1 显式修订为 `≤ 1500 ms`。**单 exe 版没有实测数字，待 Windows CI/真机复测** | [performance.md](performance.md) §0.1（历史） |
 
@@ -159,12 +159,15 @@
 - 默认无参数启动改为实时模式：GUI 先显示不透明加载层，后台调用同目录
   `pinfall-cli.exe build --window day --live --sources-preset app`，成功后主线程打开
   `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite` 并替换占位状态；`--demo` 保留为完全离线入口。
-- app 预设 `fixtures/ingest/sources.app.json` 只含 6 个 RSS（人民网、中国新闻网、NPR、
-  UN News、France 24、新华网），10 秒超时、不重试、不含 GDELT；完整清单仍通过
-  `--sources-preset full` 或 `--sources` 使用。默认不用 GDELT 的原因是按日窗口会下载
-  当天全部 15 分钟批次，启动时间不可接受。
-- 容错：`SourcePreset::App` 打开 `Pipeline::with_partial_sources(true)`，单个来源失败
-  记录警告并继续；全部失败才报错。CLI 的 `full` 预设保持严格，不改变可复现语义。
+- app 预设 `fixtures/ingest/sources.app.json` 只含 8 个 RSS（人民网、中国新闻网、新华网英文、
+  NPR、UN News、France 24、韩联社英文、SBS Australia），5 秒超时、不重试、不含 GDELT；
+  完整清单仍通过 `--sources-preset full` 或 `--sources` 使用。默认不用 GDELT 的原因是按日
+  窗口会下载当天全部 15 分钟批次，启动时间不可接受。
+  **M6.1（2026-12-15）更新**：本条原记「6 个 RSS、10 秒超时」，现按 8 源 + 5 秒改写，
+  预算重算见 [sources.md](sources.md) §2。
+- 容错（**M6.1 更新**）：`app` 与 `full` 预设都打开 `Pipeline::with_partial_sources(true)`，
+  单个来源失败记录警告并继续；全部来源失败才报错。此前 `full` 保持严格，会让一个不可达
+  来源整批中止。
 - 真机实测捕获并修复 GDELT 非 UTF-8 字节导致整批被拒的问题：`parse_csv` 先做 lossy
   UTF-8 转换，坏字节替换为 U+FFFD，再由字段规则决定是否跳过；新增
   `invalid_utf8_does_not_drop_the_whole_batch` 回归。
