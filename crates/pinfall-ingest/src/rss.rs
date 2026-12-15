@@ -2,6 +2,10 @@
 //!
 //! 只做「取回 + 抽取字段」，URL 规范化与去重由 [`crate::collector::Collector`] 统一处理，
 //! 保证两类来源（RSS、GDELT）走同一条质量闸门。
+//!
+//! 格式判定只看**内容**：`feed-rs` 按 XML 根元素分发（`rss` → RSS 2.0/0.9x、
+//! `RDF` → RSS 1.0、`feed` → Atom），`Transport` 只返回字节、不返回头。
+//! 因此 `application/xhtml+xml` 之类错误/古怪的 `Content-Type`（africanews）不会影响解析。
 
 use std::sync::Arc;
 
@@ -51,6 +55,13 @@ impl RssSource {
     }
 
     /// 解析已取回的 XML；测试与回放都走这里。
+    ///
+    /// 解析只看字节内容与根元素（`rss` / `RDF` / `feed`），**不看 `Content-Type`**：
+    /// 传输层不返回响应头，africanews 那种「`application/xhtml+xml` + RSS 正文」的
+    /// 响应因此和普通 RSS 走同一条路径。
+    ///
+    /// `limit` 是配置里的 `limits.max_items_per_source`。条目数超过上限时只取前
+    /// `limit` 条，并打一条 WARN（含来源与总数），避免「悄悄少了 100 条」。
     pub fn parse_bytes(
         &self,
         bytes: &[u8],
@@ -61,10 +72,13 @@ impl RssSource {
             url: self.url.to_string(),
             message: err.to_string(),
         })?;
+        let available = feed.entries.len();
         let fetched_at = Utc::now();
         let mut items = Vec::new();
+        let mut truncated = false;
         for (index, entry) in feed.entries.into_iter().enumerate() {
             if items.len() >= limit {
+                truncated = true;
                 break;
             }
             let item =
@@ -77,6 +91,16 @@ impl RssSource {
                 continue;
             }
             items.push(item);
+        }
+        if truncated {
+            tracing::warn!(
+                source = %self.id,
+                url = %self.url,
+                entries = available,
+                limit,
+                kept = items.len(),
+                "来源条目数超过 max_items_per_source，已按配置上限截断"
+            );
         }
         Ok(items)
     }
@@ -220,6 +244,141 @@ mod tests {
             Some(Lang::En),
             Arc::new(crate::transport::StaticTransport::new()),
         )
+    }
+
+    /// `science.org` / `nature.com` 的实际订阅源是 RSS 1.0（RDF），不是 RSS 2.0。
+    ///
+    /// 夹具 `fixtures/ingest/rss1/nature.rss` 是按规范手工构造的最小样本（没有出网条件，
+    /// 不是真实录制），这里证明 ingest 能按根元素 `rdf:RDF` 分发并取出条目。
+    #[test]
+    fn rdf_root_feed_is_parsed_with_entries() {
+        const RDF: &[u8] = include_bytes!("../../../fixtures/ingest/rss1/nature.rss");
+
+        // 1) feed-rs 确实走的是 RSS 1.0 分支，而不是「碰巧当 RSS 2.0 解析」。
+        let feed = feed_rs::parser::parse(RDF).expect("RDF 必须可解析");
+        assert_eq!(
+            feed.feed_type,
+            feed_rs::model::FeedType::RSS1,
+            "根元素 rdf:RDF 必须分发到 RSS 1.0 解析器"
+        );
+        assert_eq!(feed.entries.len(), 3, "夹具含 3 个 item");
+
+        // 2) 两个真实 RDF 源（science / nature）都走同一条 ingest 路径。
+        for (id, url) in [
+            ("nature", "https://www.nature.com/nature.rss"),
+            ("science", "https://www.science.org/rss/news_current.xml"),
+        ] {
+            let source = RssSource::new(
+                SourceId::new(id).expect("合法来源"),
+                url::Url::parse(url).expect("合法地址"),
+                Some(Lang::En),
+                Arc::new(crate::transport::StaticTransport::new()),
+            );
+            let items = source
+                .parse_bytes(RDF, DateTime::<Utc>::UNIX_EPOCH, 50)
+                .expect("RDF 必须能解析成条目");
+            assert_eq!(items.len(), 3, "{id}: 3 个 item 都要保留");
+            assert_eq!(
+                items[0].title,
+                "Deep-sea vents host an unexpected nitrogen cycle"
+            );
+            assert_eq!(items[0].url, "https://www.nature.com/articles/fixture-0001");
+            // RSS 1.0 用 dc:date（ISO 8601），不是 pubDate。
+            assert_eq!(
+                items[0].published_at.expect("dc:date").to_rfc3339(),
+                "2026-12-10T15:30:00+00:00"
+            );
+            assert_eq!(items[0].time_quality, TimeQuality::PreciselyPublished);
+            assert_eq!(
+                items[0]
+                    .publisher
+                    .as_ref()
+                    .map(|publisher| publisher.as_str()),
+                Some("nature.com")
+            );
+            // 没有 dc:date 的条目仍然保留，时间质量降级为批次时间。
+            assert_eq!(items[2].published_at, None);
+            assert_eq!(items[2].time_quality, TimeQuality::BatchOnly);
+        }
+
+        // 3) 上限按条目数截断，不报错（配置口径，不是解析失败）。
+        let source = RssSource::new(
+            SourceId::new("nature").expect("合法来源"),
+            url::Url::parse("https://www.nature.com/nature.rss").expect("合法地址"),
+            Some(Lang::En),
+            Arc::new(crate::transport::StaticTransport::new()),
+        );
+        let capped = source
+            .parse_bytes(RDF, DateTime::<Utc>::UNIX_EPOCH, 2)
+            .expect("截断不是错误");
+        assert_eq!(capped.len(), 2);
+    }
+
+    /// 已知限制（feed-rs 3.1.0）：RSS 1.0 的 item 只有 `rdf:about` 而没有 `<link>` 时，
+    /// `feed-rs` 直接丢弃该条目。这里把行为写成断言，避免以后误以为「RDF 全部支持」。
+    #[test]
+    fn rdf_item_without_link_is_dropped_by_feed_rs() {
+        const NO_LINK: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns="http://purl.org/rss/1.0/"
+                     xmlns:dc="http://purl.org/dc/elements/1.1/">
+              <channel rdf:about="https://www.science.org/rss/news_current.xml">
+                <title>Science</title><link>https://www.science.org</link>
+                <description>d</description>
+              </channel>
+              <item rdf:about="https://www.science.org/doi/fixture-1">
+                <title>Only rdf:about</title>
+                <dc:date>2026-12-10T10:00:00Z</dc:date>
+              </item>
+            </rdf:RDF>"#;
+        let feed = feed_rs::parser::parse(NO_LINK.as_bytes()).expect("RDF 根可解析");
+        assert_eq!(feed.feed_type, feed_rs::model::FeedType::RSS1);
+        assert!(
+            feed.entries.is_empty(),
+            "feed-rs 会丢弃没有 <link> 的 RSS 1.0 条目；这不是我们的分支，记录为已知限制"
+        );
+        let source = RssSource::new(
+            SourceId::new("science").expect("合法来源"),
+            url::Url::parse("https://www.science.org/rss/news_current.xml").expect("合法地址"),
+            Some(Lang::En),
+            Arc::new(crate::transport::StaticTransport::new()),
+        );
+        let items = source
+            .parse_bytes(NO_LINK.as_bytes(), DateTime::<Utc>::UNIX_EPOCH, 10)
+            .expect("空结果不是错误");
+        assert!(items.is_empty(), "该形态的来源会返回 0 条，由来源状态记录");
+    }
+
+    /// africanews 的响应头是 `application/xhtml+xml`，正文却是 RSS 2.0。
+    ///
+    /// 传输层只交字节、不交响应头，解析只看根元素，所以这类响应不会因为 Content-Type
+    /// 被拒。这个测试锁住「解析路径与 Content-Type 无关」这一事实。
+    #[test]
+    fn content_type_is_not_part_of_the_parse_path() {
+        const AFRICANEWS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+            <rss version="2.0"><channel>
+              <title>Africanews</title><link>https://www.africanews.com</link>
+              <description>d</description>
+              <item>
+                <title>Sahel irrigation project expands</title>
+                <link>https://www.africanews.com/2026/12/10/sahel-irrigation</link>
+                <pubDate>Thu, 10 Dec 2026 12:00:00 GMT</pubDate>
+              </item>
+            </channel></rss>"#;
+        let url = "https://www.africanews.com/feed/rss";
+        let transport: Arc<dyn Transport> =
+            Arc::new(crate::transport::StaticTransport::new().insert(url, AFRICANEWS.as_bytes()));
+        let source = RssSource::new(
+            SourceId::new("africanews").expect("合法来源"),
+            url::Url::parse(url).expect("合法地址"),
+            Some(Lang::En),
+            transport,
+        );
+        let items = source
+            .fetch_raw(DateTime::<Utc>::UNIX_EPOCH, 10)
+            .expect("Content-Type 不参与判定，RSS 正文必须能解析");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Sahel irrigation project expands");
     }
 
     #[test]

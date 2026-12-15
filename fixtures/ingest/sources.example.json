@@ -160,7 +160,7 @@
     {
       "kind": "rss",
       "id": "euobserver.world",
-      "url": "https://euobserver.com/rss",
+      "url": "https://euobserver.com/feed/",
       "lang_hint": "en"
     },
     {

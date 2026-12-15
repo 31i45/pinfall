@@ -53,7 +53,10 @@ impl Default for RateLimitConfig {
 /// 采集规模限制。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LimitsConfig {
-    /// 每个来源最多保留多少条原始条目。
+    /// 每个来源最多保留多少条原始条目（硬上限）。
+    ///
+    /// 超出时按订阅源顺序截断并打 WARN，不报错、不静默：
+    /// `xinhua.zh` 实测约 300 条，默认 200 会丢掉最旧的约 100 条，属于配置决策而非解析失败。
     pub max_items_per_source: usize,
 }
 
