@@ -849,6 +849,27 @@ impl Store {
         })
     }
 
+    /// 某窗口最后一次成功写入快照的时刻；该窗口没有快照时返回 `None`。
+    ///
+    /// 只读 `snapshots.stored_at` 一列，不加载也不校验快照内容：桌面端用它回答
+    /// 「这份数据多久没更新了」，读取失败必须显式上报，不能拿窗口结束时刻冒充。
+    pub fn stored_at(&self, window: &Window) -> StoreResult<Option<DateTime<Utc>>> {
+        let conn = self.connection()?;
+        let row = conn
+            .query_row(
+                "SELECT stored_at FROM snapshots\n\
+                 WHERE window_start = ?1 AND window_end = ?2 AND granularity = ?3",
+                params![
+                    timestamp(window.start_utc),
+                    timestamp(window.end_utc),
+                    window.granularity.slug()
+                ],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        row.map(|raw| parse_timestamp(&raw)).transpose()
+    }
+
     /// 已保存的全部快照，按窗口开始时间升序；逐窗执行与 [`Store::snapshot`] 相同的校验。
     pub fn snapshots(&self) -> StoreResult<Vec<StoredSnapshot>> {
         let windows = self.windows()?;

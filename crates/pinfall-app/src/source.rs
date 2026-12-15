@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use pinfall_store::Store;
 use pinfall_types::{Granularity, HeatField, HeatFieldSource, Window, WindowCoverage};
 
@@ -125,6 +125,17 @@ impl StoreSource {
     /// 来源路径。
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// 该窗口最后一次成功写入快照的时刻；界面用它回答「更新于 X 前」。
+    ///
+    /// 读取失败带路径显式上报，不静默退回窗口结束时刻：没有 `stored_at` 时界面会明确
+    /// 改口写「数据截至」，但读失败与读不到必须能被区分。
+    pub fn stored_at(&self, window: &Window) -> pinfall_types::Result<Option<DateTime<Utc>>> {
+        let store = self.open_private_copy()?;
+        store.stored_at(window).map_err(|error| {
+            pinfall_types::Error::InvalidConfig(format!("{}: {error}", self.path.display()))
+        })
     }
 
     fn open_private_copy(&self) -> pinfall_types::Result<Store> {

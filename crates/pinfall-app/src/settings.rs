@@ -3,12 +3,22 @@
 //! 不依赖 eframe 的 `persistence` feature（契约未启用），使用平台标准的用户配置
 //! 目录 + JSON 文件。启动读取失败会恢复默认值并返回警告，保存失败必须显式返回错误，
 //! 由界面提示。
+//!
+//! 当前写盘格式是 **v2**：`schema = 2` 作为信封字段，其余字段分组存放
+//! （`window`/`camera`/`float`/`effects`/`motion`）。v1（只有
+//! `language`/`float_position`/`float_open`/`float_click_through`）读取时自动迁移，
+//! 迁移结果下一次写盘即成为 v2；未知 `schema` 值显式报错，不猜测含义。
 
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Utc};
+use pinfall_types::Granularity;
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Language;
+
+/// 当前写盘格式版本。
+pub const SCHEMA_V2: u32 = 2;
 
 /// 语言偏好：自动（跟随系统）或明确指定。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,21 +54,112 @@ impl LanguageSetting {
     }
 }
 
-/// 持久化设置。
+/// 观看窗口偏好。
 ///
-/// 新增字段一律通过容器级 `serde(default)` 向后兼容：旧版本只写了 `language` 的文件
-/// 仍可读取，缺省字段回落为默认值。设置 v2 的统一迁移留到 M4.2。
+/// `granularity` 决定恢复时挑哪一档窗口，`end_utc` 记录最后一次实际观看的窗口结束时刻。
+/// 启动时仍在该粒度里选最新窗口：常驻应用必须跟着新数据走，不能被上次的结束时刻钉死。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct WindowSettings {
+    /// 观看粒度。
+    pub granularity: Granularity,
+    /// 最后一次观看窗口的结束时刻。
+    pub end_utc: Option<DateTime<Utc>>,
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        Self {
+            granularity: Granularity::Day,
+            end_utc: None,
+        }
+    }
+}
+
+/// 相机视角偏好（经纬度 + 缩放）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct CameraSettings {
+    /// 视口中心纬度。
+    pub lat: f32,
+    /// 视口中心经度。
+    pub lon: f32,
+    /// 缩放倍率。
+    pub zoom: f32,
+}
+
+impl Default for CameraSettings {
+    fn default() -> Self {
+        Self {
+            lat: 0.0,
+            lon: 0.0,
+            zoom: 1.0,
+        }
+    }
+}
+
+/// 桌面浮窗偏好。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FloatSettings {
+    /// 浮窗是否打开；默认关闭，不强行占桌面。
+    pub open: bool,
+    /// 浮窗左上角的 egui 逻辑点坐标；`None` 表示从未拖动过，由界面吸附主窗。
+    pub position: Option<[f32; 2]>,
+    /// 浮窗是否点击穿透；默认关闭，保证双击能回到主窗。
+    pub passthrough: bool,
+}
+
+/// 窗口特效偏好（主窗）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct EffectsSettings {
+    /// 主窗是否置顶。
+    pub always_on_top: bool,
+    /// 主窗是否点击穿透。
+    pub click_through: bool,
+}
+
+/// 动效偏好。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MotionSettings {
+    /// 是否减少动画；M4.2 只持久化，读取留到 M4.3/M4.4。
+    pub reduced: bool,
+}
+
+/// 持久化设置（v2 内存形态）。
+///
+/// `schema` 只在 JSON 信封里出现，不进入内存结构：写盘固定 `2`，读盘按它分派版本。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Settings {
     /// 语言偏好。
     pub language: LanguageSetting,
-    /// 浮窗左上角的 egui 逻辑点坐标；`None` 表示从未拖动过，由界面吸附主窗。
-    pub float_position: Option<[f32; 2]>,
-    /// 浮窗是否打开；默认关闭，不强行占桌面。
-    pub float_open: bool,
-    /// 浮窗是否点击穿透；默认关闭，保证双击能回到主窗。
-    pub float_click_through: bool,
+    /// 观看窗口偏好。
+    pub window: WindowSettings,
+    /// 相机视角。
+    pub camera: CameraSettings,
+    /// 桌面浮窗。
+    pub float: FloatSettings,
+    /// 主窗特效。
+    pub effects: EffectsSettings,
+    /// 动效。
+    pub motion: MotionSettings,
+    /// 关闭≠退出的首次提示是否已经出现过。
+    pub tray_hint_shown: bool,
+    /// 首跑说明是否已经出现过。
+    pub first_run_done: bool,
+}
+
+/// v1 文件形态（M4.1 及更早）：没有 `schema`，浮窗字段平铺。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct LegacyV1Settings {
+    language: LanguageSetting,
+    float_position: Option<[f32; 2]>,
+    float_open: bool,
+    float_click_through: bool,
 }
 
 /// 设置读写错误。
@@ -70,6 +171,9 @@ pub enum SettingsError {
     /// JSON 解析失败。
     #[error("settings json error: {0}")]
     Json(#[from] serde_json::Error),
+    /// 文件声明的 `schema` 版本不受支持。
+    #[error("settings schema {0} is not supported")]
+    UnsupportedSchema(String),
 }
 
 /// 启动设置读取结果；损坏或不可读时恢复默认值并保留警告。
@@ -149,7 +253,7 @@ impl Settings {
     /// 读取启动设置；文件不存在时静默使用默认值，其他失败恢复默认值并返回警告。
     pub fn load(path: &Path) -> SettingsLoad {
         let result = match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).map_err(SettingsError::Json),
+            Ok(text) => Self::from_json(&text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return SettingsLoad {
                     settings: Self::default(),
@@ -170,9 +274,60 @@ impl Settings {
         }
     }
 
+    /// 解析设置文本：按 `schema` 分派 v2 / v1 迁移，未知版本显式失败。
+    pub fn from_json(text: &str) -> Result<Self, SettingsError> {
+        let value: serde_json::Value = serde_json::from_str(text)?;
+        match value.get("schema") {
+            None => Self::migrate_v1(value),
+            Some(schema) => match schema.as_u64() {
+                Some(version) if version == u64::from(SCHEMA_V2) => Self::from_v2(value),
+                _ => Err(SettingsError::UnsupportedSchema(schema.to_string())),
+            },
+        }
+    }
+
+    /// v2：去掉信封字段 `schema` 后按结构体解析，未知字段仍然报错。
+    fn from_v2(mut value: serde_json::Value) -> Result<Self, SettingsError> {
+        if let Some(object) = value.as_object_mut() {
+            object.remove("schema");
+        }
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// v1 迁移：浮窗三字段收进 `float`，其余用默认值。
+    ///
+    /// 已经写过 v1 文件说明用户用过旧版本，`first_run_done` 直接置真，不再重复首跑说明；
+    /// `tray_hint_shown` 保持假，因为旧版本没有这条提示。
+    fn migrate_v1(value: serde_json::Value) -> Result<Self, SettingsError> {
+        let legacy: LegacyV1Settings = serde_json::from_value(value)?;
+        Ok(Self {
+            language: legacy.language,
+            window: WindowSettings::default(),
+            camera: CameraSettings::default(),
+            float: FloatSettings {
+                open: legacy.float_open,
+                position: legacy.float_position,
+                passthrough: legacy.float_click_through,
+            },
+            effects: EffectsSettings::default(),
+            motion: MotionSettings::default(),
+            tray_hint_shown: false,
+            first_run_done: true,
+        })
+    }
+
+    /// 序列化为 v2 文本；`schema` 固定写在信封里。
+    pub fn to_json(&self) -> Result<String, SettingsError> {
+        let mut value = serde_json::to_value(self)?;
+        if let serde_json::Value::Object(object) = &mut value {
+            object.insert("schema".to_owned(), serde_json::Value::from(SCHEMA_V2));
+        }
+        Ok(serde_json::to_string_pretty(&value)?)
+    }
+
     /// 通过同目录临时文件与 rename 原子写入；目录不存在时自动创建。
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        let text = serde_json::to_string_pretty(self)?;
+        let text = self.to_json()?;
         stage(path, &text)?.commit()
     }
 
@@ -200,26 +355,51 @@ impl Settings {
 mod tests {
     use super::*;
 
-    #[test]
-    fn roundtrip_in_temp_dir() {
-        let dir = std::env::temp_dir().join(format!("pinfall-settings-{}", std::process::id()));
-        let path = dir.join("settings.json");
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("pinfall-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn v2_roundtrip_in_temp_dir() {
+        let dir = temp_dir("v2");
+        let path = dir.join("settings.json");
 
         let settings = Settings {
             language: LanguageSetting::Zh,
-            float_position: Some([320.0, 240.0]),
-            float_open: true,
-            float_click_through: true,
+            window: WindowSettings {
+                granularity: Granularity::Week,
+                end_utc: Some(
+                    DateTime::parse_from_rfc3339("2026-12-11T00:00:00Z")
+                        .expect("时刻")
+                        .with_timezone(&Utc),
+                ),
+            },
+            camera: CameraSettings {
+                lat: 31.5,
+                lon: -120.25,
+                zoom: 2.5,
+            },
+            float: FloatSettings {
+                open: true,
+                position: Some([320.0, 240.0]),
+                passthrough: true,
+            },
+            effects: EffectsSettings {
+                always_on_top: true,
+                click_through: false,
+            },
+            motion: MotionSettings { reduced: true },
+            tray_hint_shown: true,
+            first_run_done: true,
         };
         Settings::default().save(&path).expect("保存默认设置");
         settings.save(&path).expect("替换已有设置");
         let loaded = Settings::load(&path);
         assert!(loaded.warning.is_none());
         assert_eq!(loaded.settings, settings);
-        assert_eq!(loaded.settings.float_position, Some([320.0, 240.0]));
-        assert!(loaded.settings.float_open);
-        assert!(loaded.settings.float_click_through);
 
         let missing = dir.join("absent.json");
         let loaded = Settings::load(&missing);
@@ -230,10 +410,70 @@ mod tests {
     }
 
     #[test]
+    fn written_json_declares_schema_two_and_groups_fields() {
+        let text = Settings::default().to_json().expect("序列化");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("合法 JSON");
+        assert_eq!(value["schema"], serde_json::json!(SCHEMA_V2));
+        assert!(value["window"]["granularity"].is_string());
+        assert!(value["camera"].is_object());
+        assert!(value["float"].is_object());
+        assert!(value["effects"].is_object());
+        assert!(value["motion"].is_object());
+        // 平铺的 v1 字段不得再出现在 v2 文件里。
+        assert!(value.get("float_position").is_none());
+        assert!(value.get("float_open").is_none());
+    }
+
+    #[test]
+    fn v1_settings_migrate_float_fields_into_float_group() {
+        let text = "{\n  \"language\": \"zh\",\n  \"float_position\": [320.0, 240.0],\n  \
+                    \"float_open\": true,\n  \"float_click_through\": true\n}";
+        let settings = Settings::from_json(text).expect("v1 必须可迁移");
+        assert_eq!(settings.language, LanguageSetting::Zh);
+        assert_eq!(settings.float.position, Some([320.0, 240.0]));
+        assert!(settings.float.open);
+        assert!(settings.float.passthrough);
+        assert!(settings.first_run_done, "旧版本用户不再算首跑");
+        assert!(
+            !settings.tray_hint_shown,
+            "旧版本没有托盘提示，仍需提示一次"
+        );
+        assert_eq!(settings.camera, CameraSettings::default());
+        assert_eq!(settings.window.granularity, Granularity::Day);
+        // 迁移结果写盘即成为 v2。
+        let rewritten: serde_json::Value =
+            serde_json::from_str(&settings.to_json().expect("序列化")).expect("合法 JSON");
+        assert_eq!(rewritten["schema"], serde_json::json!(SCHEMA_V2));
+        assert_eq!(
+            rewritten["float"]["position"],
+            serde_json::json!([320.0, 240.0])
+        );
+    }
+
+    #[test]
+    fn v1_file_without_float_fields_stays_readable() {
+        let settings = Settings::from_json("{\n  \"language\": \"en\"\n}").expect("v1 缺字段");
+        assert_eq!(settings.language, LanguageSetting::En);
+        assert_eq!(settings.float.position, None);
+        assert!(!settings.float.open);
+        assert!(!settings.float.passthrough);
+        assert!(settings.first_run_done);
+    }
+
+    #[test]
+    fn unknown_schema_is_an_explicit_error() {
+        let error = Settings::from_json("{\"schema\": 3, \"language\": \"zh\"}")
+            .expect_err("未知版本必须显式失败");
+        assert!(matches!(error, SettingsError::UnsupportedSchema(_)));
+        assert!(error.to_string().contains('3'), "{error}");
+
+        let error = Settings::from_json("{\"schema\": \"two\"}").expect_err("非数字版本失败");
+        assert!(matches!(error, SettingsError::UnsupportedSchema(_)));
+    }
+
+    #[test]
     fn malformed_json_recovers_defaults_with_warning() {
-        let dir =
-            std::env::temp_dir().join(format!("pinfall-settings-malformed-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = temp_dir("malformed");
         std::fs::create_dir_all(&dir).expect("创建临时目录");
         let path = dir.join("settings.json");
         std::fs::write(&path, "{ malformed json").expect("写入损坏设置");
@@ -248,12 +488,14 @@ mod tests {
     }
 
     #[test]
+    fn unknown_v2_field_is_rejected() {
+        let error = Settings::from_json("{\"schema\": 2, \"nope\": 1}").expect_err("未知字段失败");
+        assert!(matches!(error, SettingsError::Json(_)));
+    }
+
+    #[test]
     fn unreadable_settings_recover_defaults_with_warning() {
-        let dir = std::env::temp_dir().join(format!(
-            "pinfall-settings-unreadable-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = temp_dir("unreadable");
         std::fs::create_dir_all(&dir).expect("创建临时目录");
 
         let loaded = Settings::load(&dir);
@@ -266,15 +508,11 @@ mod tests {
 
     #[test]
     fn interrupted_staged_save_preserves_valid_settings() {
-        let dir =
-            std::env::temp_dir().join(format!("pinfall-settings-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = temp_dir("atomic");
         let path = dir.join("settings.json");
         let settings = Settings {
             language: LanguageSetting::Zh,
-            float_position: None,
-            float_open: false,
-            float_click_through: false,
+            ..Settings::default()
         };
         settings.save(&path).expect("保存初始设置");
 
@@ -287,27 +525,6 @@ mod tests {
         let loaded = Settings::load(&path);
         assert!(loaded.warning.is_none(), "原设置应保持可读");
         assert_eq!(loaded.settings, settings, "中断写入不得损坏原设置");
-
-        std::fs::remove_dir_all(&dir).expect("清理临时目录");
-    }
-
-    #[test]
-    fn legacy_settings_without_float_position_stay_readable() {
-        let dir =
-            std::env::temp_dir().join(format!("pinfall-settings-legacy-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("创建临时目录");
-        let path = dir.join("settings.json");
-        // 旧版本只写了 language；缺省的 float_position 必须回落为 None 而不是解析失败。
-        std::fs::write(&path, "{\n  \"language\": \"zh\"\n}").expect("写入旧版设置");
-
-        let loaded = Settings::load(&path);
-        assert!(loaded.warning.is_none(), "旧版设置不得触发警告");
-        assert_eq!(loaded.settings.language, LanguageSetting::Zh);
-        assert_eq!(loaded.settings.float_position, None);
-        // 旧文件没有浮窗字段：必须回落为「关闭、不穿透」，而不是解析失败。
-        assert!(!loaded.settings.float_open);
-        assert!(!loaded.settings.float_click_through);
 
         std::fs::remove_dir_all(&dir).expect("清理临时目录");
     }

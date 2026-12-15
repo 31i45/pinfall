@@ -137,6 +137,16 @@ pub struct FreshnessLabels {
     pub fresh: String,
     /// 数据陈旧。
     pub stale: String,
+    /// 数据过期。
+    pub expired: String,
+    /// 演示数据。
+    pub demo: String,
+    /// 更新于 X 分钟前，含 `{n}`。
+    pub updated_minutes: String,
+    /// 更新于 X 小时前，含 `{n}`。
+    pub updated_hours: String,
+    /// 更新于 X 天前，含 `{n}`。
+    pub updated_days: String,
 }
 
 /// 悬停浮现文案。
@@ -211,6 +221,10 @@ pub struct MenuLabels {
     pub language: String,
     /// 浮窗点击穿透开关。
     pub click_through: String,
+    /// 立即刷新。
+    pub refresh: String,
+    /// 退出 Pinfall。
+    pub exit: String,
 }
 
 /// 浮窗文案。
@@ -235,24 +249,44 @@ pub struct StatusLabels {
     pub tray_unavailable: String,
     /// 中文字体缺失。
     pub cjk_font_missing: String,
-    /// 设置保存失败模板，含 `{detail}`。
-    pub settings_save_failed: String,
+    /// 设置未能保存的持久标记，含 `{detail}`。
+    pub settings_unsaved: String,
     /// 设置读取失败并恢复默认值模板，含 `{detail}`。
     pub settings_load_failed: String,
     /// 默认实时模式加载标题。
     pub live_loading: String,
-    /// 默认实时模式加载说明。
-    pub live_loading_hint: String,
+    /// 加载阶段说明。
+    pub live_phase: String,
+    /// 已用时间模板，含 `{n}`。
+    pub live_elapsed: String,
+    /// 取消。
+    pub live_cancel: String,
+    /// 采集超时。
+    pub live_timeout: String,
+    /// 采集线程意外结束。
+    pub live_interrupted: String,
     /// 实时模式失败标题。
     pub live_failed_title: String,
     /// 实时模式失败模板，含 `{detail}`。
     pub live_failed: String,
-    /// 实时更新失败但显示上次真实数据，含 `{detail}`。
-    pub live_stale: String,
     /// 重试。
     pub live_retry: String,
     /// 退出。
     pub live_exit: String,
+    /// 先用演示数据看看。
+    pub live_demo: String,
+    /// 首跑说明：纯本地、无账号、无大模型。
+    pub first_run_note: String,
+    /// 关闭≠退出的首次提示。
+    pub tray_hint: String,
+    /// 后台刷新失败模板，含 `{detail}`。
+    pub refresh_failed: String,
+    /// 正在更新模板，含 `{n}`。
+    pub refresh_running: String,
+    /// 已取消本次更新。
+    pub refresh_cancelled: String,
+    /// 手动刷新的最短间隔提示，含 `{n}`。
+    pub refresh_too_soon: String,
     /// 特效降级模板，含 `{effect}` 与 `{reason}`。
     pub effect_downgraded: String,
 }

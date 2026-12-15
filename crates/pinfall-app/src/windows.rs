@@ -18,17 +18,30 @@ pub fn latest_window(windows: &[Window]) -> Option<Window> {
         Granularity::Custom,
     ]
     .into_iter()
-    .find_map(|granularity| {
-        windows
-            .iter()
-            .filter(|window| window.granularity == granularity)
-            .max_by(|a, b| {
-                a.end_utc
-                    .cmp(&b.end_utc)
-                    .then_with(|| a.start_utc.cmp(&b.start_utc))
-            })
-            .cloned()
-    })
+    .find_map(|granularity| latest_window_of(granularity, windows))
+}
+
+/// 指定粒度里最新的窗口。
+pub fn latest_window_of(granularity: Granularity, windows: &[Window]) -> Option<Window> {
+    windows
+        .iter()
+        .filter(|window| window.granularity == granularity)
+        .max_by(|a, b| {
+            a.end_utc
+                .cmp(&b.end_utc)
+                .then_with(|| a.start_utc.cmp(&b.start_utc))
+        })
+        .cloned()
+}
+
+/// 按记住的粒度恢复观看窗口：该粒度没有数据时退回 [`latest_window`] 的优先级。
+///
+/// 恢复的是粒度而不是具体的 `end_utc`：常驻应用必须跟着新数据走，不能被上次的
+/// 结束时刻钉死在旧窗口上。
+pub fn select_window(saved: Option<Granularity>, windows: &[Window]) -> Option<Window> {
+    saved
+        .and_then(|granularity| latest_window_of(granularity, windows))
+        .or_else(|| latest_window(windows))
 }
 
 #[cfg(test)]
@@ -81,5 +94,24 @@ mod tests {
     #[test]
     fn empty_input_has_no_window() {
         assert_eq!(latest_window(&[]), None);
+        assert_eq!(select_window(Some(Granularity::Day), &[]), None);
+    }
+
+    #[test]
+    fn saved_granularity_wins_over_the_default_priority() {
+        let day = day(0);
+        let week = Window::ending_at(end(), Granularity::Week).expect("周窗口");
+        let windows = vec![day.clone(), week.clone()];
+
+        // 默认优先级仍然先日窗口。
+        assert_eq!(latest_window(&windows), Some(day.clone()));
+        // 记住的粒度是周时恢复周窗口。
+        assert_eq!(select_window(Some(Granularity::Week), &windows), Some(week));
+        // 记住的粒度没有数据时退回默认优先级。
+        assert_eq!(
+            select_window(Some(Granularity::Month), &windows),
+            Some(day.clone())
+        );
+        assert_eq!(select_window(None, &windows), Some(day));
     }
 }

@@ -4,7 +4,7 @@
 //! 这些能力保留在 CLI 与 `pinfall-store`/`pinfall-export`。
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -21,12 +21,15 @@ use pinfall_render::{
 use pinfall_types::{HeatCell, HeatField, HeatFieldSource, PlaceId, Window};
 
 use crate::error::AppError;
+use crate::freshness::{self, Freshness, FreshnessState};
 use crate::grid_asset::{self, LoadedGrid};
 use crate::i18n::{I18n, Labels, Language, fill};
+use crate::live_boot::{LiveBoot, LiveFailure};
 use crate::map_gpu::MapSurface;
+use crate::refresh::{RefreshScheduler, Trigger};
 use crate::settings::{LanguageSetting, Settings};
 use crate::source::{DemoSource, FileSource, StoreSource};
-use crate::windows::latest_window;
+use crate::windows::select_window;
 
 const OUTER_MARGIN: i8 = 24;
 const INSPECTOR_WIDTH: f32 = 320.0;
@@ -38,10 +41,15 @@ const INSPECTOR_KEYWORDS: usize = 5;
 const FLOAT_SIZE: [f32; 2] = [360.0, 240.0];
 /// 地图长宽比（360° × 180°）。
 const MAP_ASPECT: f32 = 2.0;
-/// 数据新鲜度的临时口径：窗口结束超过该小时数即视为陈旧，M4.2 换成真实刷新模型。
-const STALE_AFTER_HOURS: i64 = 36;
 /// 浮窗缩略图的不透明度（约 55%）。
 const FLOAT_THUMBNAIL_ALPHA: u8 = 140;
+/// 设置写盘的防抖间隔：改动先攒着，停手 600ms 才落盘。
+const SETTINGS_DEBOUNCE: Duration = Duration::from_millis(600);
+/// 刷新在途时的轮询间隔：只用来刷新「已用时间」，不驱动任何状态机。
+const REFRESH_POLL: Duration = Duration::from_millis(200);
+/// 相机写入设置的浮点容差，避免像素级抖动反复标脏。
+const CAMERA_EPSILON_DEG: f32 = 0.01;
+const CAMERA_EPSILON_ZOOM: f32 = 0.0001;
 
 /// 主题令牌 → egui 颜色；渲染层只给 sRGB 字节，不在 `pinfall-render` 引入 egui。
 fn color(value: Rgba8) -> Color32 {
@@ -117,21 +125,37 @@ pub struct RunOptions {
 }
 
 /// 运行应用。
+///
+/// 实时模式分两种启动：本地库已有快照时先加载出图，再让后台采集刷新（启动等的是磁盘
+/// 而不是网络）；库里没有可用快照时才退到加载层。两种情况下采集子进程都在启动时立刻
+/// 开始，区别只是界面先显示地图还是先显示进度。
 pub fn run(options: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
-    let (prepared, live_boot) = if options.live {
-        let db = options
-            .live_db
-            .clone()
-            .or_else(|| options.db.clone())
-            .unwrap_or_else(crate::live_boot::default_live_db_path);
-        let prepared = Prepared::placeholder()?;
-        let boot = LiveBoot {
-            db: db.clone(),
-            receiver: crate::live_boot::spawn_live_build(db),
-        };
-        (prepared, Some(boot))
+    let live_db = if options.live {
+        Some(
+            options
+                .live_db
+                .clone()
+                .or_else(|| options.db.clone())
+                .unwrap_or_else(crate::live_boot::default_live_db_path),
+        )
     } else {
-        (Prepared::load(options)?, None)
+        None
+    };
+    let (prepared, live_boot) = match &live_db {
+        Some(db) => {
+            let prepared = match Prepared::load(RunOptions {
+                db: Some(db.clone()),
+                ..RunOptions::default()
+            }) {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    tracing::info!(%error, "本地库暂不可用，先显示加载层");
+                    Prepared::placeholder()?
+                }
+            };
+            (prepared, Some(LiveBoot::spawn(db.clone())))
+        }
+        None => (Prepared::load(options)?, None),
     };
     let title = prepared.i18n.labels().app.title.clone();
     let viewport = ViewportBuilder::default()
@@ -150,17 +174,11 @@ pub fn run(options: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
         "pinfall",
         native,
         Box::new(move |cc| {
-            let app = PinfallApp::new(cc, prepared, live_boot)?;
+            let app = PinfallApp::new(cc, prepared, live_boot, live_db)?;
             Ok(Box::new(app) as Box<dyn eframe::App>)
         }),
     )?;
     Ok(())
-}
-
-/// 在途的实时构建：GUI 先显示加载层，完成后由主线程打开同一个库。
-struct LiveBoot {
-    db: PathBuf,
-    receiver: mpsc::Receiver<Result<(), String>>,
 }
 
 /// 启动前已完成的组装。
@@ -174,9 +192,13 @@ struct Prepared {
     grid: LoadedGrid,
     /// 启动时选定的唯一观看窗口（最新日窗口）的快照。
     field: HeatField,
+    /// 该窗口最后一次成功写入快照的时刻；`None` 表示只能退回窗口结束时刻。
+    stored_at: Option<DateTime<Utc>>,
     capabilities: DesktopCapabilities,
     demo: bool,
     origin: Option<String>,
+    /// 占位状态（没有可用快照）为假；真实快照或演示数据为真。
+    has_data: bool,
 }
 
 impl Prepared {
@@ -189,6 +211,8 @@ impl Prepared {
         })?;
         prepared.demo = false;
         prepared.origin = None;
+        prepared.stored_at = None;
+        prepared.has_data = false;
         Ok(prepared)
     }
 
@@ -220,9 +244,12 @@ impl Prepared {
 
         let data_path = std::env::var_os("PINFALL_DATA").map(PathBuf::from);
         let loaded = load_source(options, data_path)?;
-        let source = loaded.source;
-        let demo = loaded.demo;
-        let origin = loaded.origin;
+        let LoadedSource {
+            source,
+            demo,
+            origin,
+            store,
+        } = loaded;
         let source_ms = last.elapsed().as_secs_f64() * 1000.0;
         last = Instant::now();
 
@@ -230,10 +257,20 @@ impl Prepared {
         tracing::debug!(source = ?grid.source, "grid asset loaded");
         let grid_ms = last.elapsed().as_secs_f64() * 1000.0;
         last = Instant::now();
-        let window = latest_window(&source.available_windows()?).ok_or(AppError::NoWindows)?;
+        let windows = source.available_windows()?;
+        let window = select_window(Some(settings.window.granularity), &windows)
+            .ok_or(AppError::NoWindows)?;
         let windows_ms = last.elapsed().as_secs_f64() * 1000.0;
         last = Instant::now();
         let field = source.load(&window)?;
+        let stored_at = match &store {
+            Some(store) => store.stored_at(&window).unwrap_or_else(|error| {
+                // 读不到写入时刻时必须显式记录：界面会退回「数据截至」，但不能假装读过。
+                tracing::warn!(%error, "snapshot stored_at unavailable");
+                None
+            }),
+            None => None,
+        };
         let field_ms = last.elapsed().as_secs_f64() * 1000.0;
         last = Instant::now();
         let capabilities = DesktopCapabilities::probe();
@@ -257,18 +294,24 @@ impl Prepared {
             source,
             grid,
             field,
+            stored_at,
             capabilities,
             demo,
             origin,
+            has_data: true,
         })
     }
 }
 
 /// 启动时选定的数据源：实现、是否为演示数据、界面标注的来源名。
+///
+/// `store` 只在本地库来源时存在：`stored_at` 不是 [`HeatFieldSource`] 契约的一部分，
+/// 这里保留具体实现，避免为桌面端的新鲜度在契约层加方法。
 struct LoadedSource {
     source: Arc<dyn HeatFieldSource>,
     demo: bool,
     origin: Option<String>,
+    store: Option<StoreSource>,
 }
 
 fn load_source(options: RunOptions, data_path: Option<PathBuf>) -> Result<LoadedSource, AppError> {
@@ -277,6 +320,7 @@ fn load_source(options: RunOptions, data_path: Option<PathBuf>) -> Result<Loaded
             source,
             demo: options.demo,
             origin: None,
+            store: None,
         });
     }
     if options.demo {
@@ -284,6 +328,7 @@ fn load_source(options: RunOptions, data_path: Option<PathBuf>) -> Result<Loaded
             source: Arc::new(DemoSource::new()?),
             demo: true,
             origin: None,
+            store: None,
         });
     }
     let explicit = options.db.or(options.fixture).or(data_path);
@@ -293,6 +338,7 @@ fn load_source(options: RunOptions, data_path: Option<PathBuf>) -> Result<Loaded
             source: Arc::new(DemoSource::new()?),
             demo: true,
             origin: None,
+            store: None,
         }),
     }
 }
@@ -315,12 +361,17 @@ fn open_data_source(path: &Path) -> Result<LoadedSource, AppError> {
             source: Arc::new(FileSource::load_from(path)?),
             demo: false,
             origin: Some(origin),
+            store: None,
         }),
-        Some("sqlite") | Some("sqlite3") | Some("db") => Ok(LoadedSource {
-            source: Arc::new(StoreSource::open(path)?),
-            demo: false,
-            origin: Some(origin),
-        }),
+        Some("sqlite") | Some("sqlite3") | Some("db") => {
+            let store = StoreSource::open(path)?;
+            Ok(LoadedSource {
+                source: Arc::new(store.clone()),
+                demo: false,
+                origin: Some(origin),
+                store: Some(store),
+            })
+        }
         _ => Err(AppError::UnsupportedDataPath(path.display().to_string())),
     }
 }
@@ -338,37 +389,31 @@ fn top_bar_widths(width: f32, spacing: f32) -> (f32, f32, f32) {
     (left, middle, right)
 }
 
-fn should_hide_on_close(has_tray: bool, allow_exit: bool) -> bool {
-    has_tray && !allow_exit
-}
-
-/// 数据新鲜度（M4.1 临时口径）。
+/// 关闭请求是否该被托盘拦截成「隐藏」。
 ///
-/// 只有两个可观察事实：实时更新是否失败、窗口是否已经结束太久。真正的刷新模型
-/// （上次成功刷新时刻、刷新失败原因、源可用数）留在 M4.2，不在这里伪造。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Freshness {
-    /// 数据仍可视为当前。
-    Fresh,
-    /// 显示的是旧数据。
-    Stale,
+/// 三条规则：没有托盘时关闭即退出；`allow_exit`（菜单/托盘退出）时不拦截；
+/// 已经隐藏时不再拦截——否则隐藏状态会永远关不掉。
+fn should_hide_on_close(has_tray: bool, allow_exit: bool, visible: bool) -> bool {
+    has_tray && !allow_exit && visible
 }
 
-fn freshness(now: DateTime<Utc>, window: &Window, live_stale: bool) -> Freshness {
-    if live_stale {
-        return Freshness::Stale;
-    }
-    if (now - window.end_utc).num_hours() > STALE_AFTER_HOURS {
-        Freshness::Stale
-    } else {
-        Freshness::Fresh
-    }
+/// 关闭被托盘拦截成「隐藏」时是否需要给出一次性提示。
+fn should_show_tray_hint(
+    has_tray: bool,
+    already_shown: bool,
+    allow_exit: bool,
+    visible: bool,
+) -> bool {
+    should_hide_on_close(has_tray, allow_exit, visible) && !already_shown
 }
 
-/// 顶栏与浮窗第一行：数据覆盖到哪个窗口结束时刻。
-fn as_of_end_text(labels: &Labels, window: &Window) -> String {
-    let end = window.end_utc.format("%m-%d %H:%M UTC").to_string();
-    fill(&labels.stats.as_of_end, &[("end", &end)])
+/// 徽标颜色：新鲜用静默灰、陈旧/过期用热度高色、演示数据用强调色。
+fn freshness_tone(theme: &Theme, freshness: Freshness) -> Color32 {
+    match freshness {
+        Freshness::Fresh => color(theme.palette.text_muted),
+        Freshness::Stale | Freshness::Expired => color(theme.palette.heat_high),
+        Freshness::Demo => color(theme.palette.accent),
+    }
 }
 
 /// 真实数据的来源与生成时间标注：用户必须能直接判断这份数据从哪来、何时生成。
@@ -378,6 +423,19 @@ fn source_note_text(labels: &Labels, generated_at: DateTime<Utc>, origin: &str) 
         &labels.stats.source_note,
         &[("time", &time), ("origin", origin)],
     )
+}
+
+/// 采集结果 → 用户可见的失败原因；成功返回 `None`。
+///
+/// 取消、超时、线程中断都有各自的固定文案，只有真正的失败才透出子进程细节。
+fn failure_detail(result: &Result<(), LiveFailure>, labels: &Labels) -> Option<String> {
+    match result {
+        Ok(()) => None,
+        Err(LiveFailure::Cancelled) => Some(labels.status.refresh_cancelled.clone()),
+        Err(LiveFailure::Timeout) => Some(labels.status.live_timeout.clone()),
+        Err(LiveFailure::Interrupted) => Some(labels.status.live_interrupted.clone()),
+        Err(LiveFailure::Failed(detail)) => Some(detail.clone()),
+    }
 }
 
 /// 底图与定位口径说明：优先完整版，一行放不下时退回短版，窄窗也不遮挡图例。
@@ -414,6 +472,14 @@ enum Action {
     ToggleFloatClickThrough,
     Select(Option<PlaceId>),
     DismissNotice,
+    /// 溢出菜单里的「立即刷新」。
+    RefreshNow,
+    /// 刷新失败提示条上的「重试」。
+    RetryRefresh,
+    /// 取消在途采集。
+    CancelRefresh,
+    /// 溢出菜单里的「退出 Pinfall」。
+    Exit,
 }
 
 /// 拾取结果与对应地点；陆格没有地点标识，不参与选中。
@@ -431,8 +497,10 @@ pub struct PinfallApp {
     grid: LoadedGrid,
     capabilities: DesktopCapabilities,
     field: HeatField,
-    /// 实时更新失败、当前显示的是上次成功数据；只影响新鲜度徽标。
-    live_stale: bool,
+    /// 当前窗口最后一次成功写入快照的时刻；没有时为 `None`，界面改口写「数据截至」。
+    stored_at: Option<DateTime<Utc>>,
+    /// 当前是否有可观看的数据；占位状态（加载层）为假。
+    has_data: bool,
     field_generation: u64,
     /// 渲染时钟：动效时间轴都是相对这个起点的毫秒数。
     clock: Instant,
@@ -445,10 +513,16 @@ pub struct PinfallApp {
     /// 上一帧的基础陆地点；键一致时不再重扫全图。
     base_layer: Option<BaseLayer>,
     camera: CameraController,
+    /// 启动时待恢复的相机视角，在拿到真实视口后的第一帧应用一次。
+    camera_restore: Option<(f32, f32, f32)>,
     surface: MapSurface,
     selected: Option<PlaceId>,
     settings: Settings,
     settings_path: Option<PathBuf>,
+    /// 设置改动待落盘；`Some` 表示从该时刻起算的防抖计时。
+    settings_dirty_since: Option<Instant>,
+    /// 最近一次设置写盘失败的原因；成功写盘后清空，界面据此显示持久标记。
+    settings_error: Option<String>,
     effects_requested: WindowEffects,
     effects: WindowEffects,
     tray: Option<Tray>,
@@ -461,19 +535,30 @@ pub struct PinfallApp {
     float_position: Option<Pos2>,
     /// 下一次绘制浮窗时是否用 `float_position` 设定窗口位置；只在刚打开时为真。
     float_position_pending: bool,
-    /// 浮窗位置刚变化、等待防抖落盘的时间点；`None` 表示没有待写位置。
-    float_position_dirty_at: Option<Instant>,
     main_outer: Option<egui::Rect>,
     notice: Option<String>,
     demo: bool,
     origin: Option<String>,
-    /// 在途的默认实时构建；`Some` 时界面只显示加载层。
+    /// 首次启动的采集；`Some` 且没有数据时界面只显示加载层。
     live_loading: Option<LiveBoot>,
-    /// 实时库路径；加载失败后重试仍写同一个库。
+    /// 加载层开始计时的时刻，用于「已用 X 秒」。
+    live_started: Instant,
+    /// 实时库路径；刷新与重试始终写同一个库。
     live_db: Option<PathBuf>,
-    /// 实时构建失败且没有可用的上次真实数据时的显式错误。
+    /// 没有可用数据时的显式错误（加载层）。
     live_error: Option<String>,
+    /// 刷新调度状态机；只有实时模式才有。
+    scheduler: Option<RefreshScheduler>,
+    /// 在途的后台刷新；与加载层互斥。
+    refresh: Option<RefreshRun>,
     fitted_to_screen: bool,
+}
+
+/// 一次在途的后台刷新。
+struct RefreshRun {
+    boot: LiveBoot,
+    trigger: Trigger,
+    started: Instant,
 }
 
 /// 顶栏上下文：把顶栏布局与 `PinfallApp` 解耦，离屏 egui 可直接渲染并断言不溢出。
@@ -481,10 +566,14 @@ struct TopBarContext<'a> {
     theme: &'a Theme,
     labels: &'a Labels,
     window: &'a Window,
-    freshness: Freshness,
+    freshness: FreshnessState,
     language: Language,
     float_open: bool,
     float_click_through: bool,
+    /// 是否提供「立即刷新」。
+    can_refresh: bool,
+    /// 设置写盘失败时的持久标记文案（已填充原因），`None` 表示没有未保存状态。
+    settings_unsaved: Option<String>,
 }
 
 impl PinfallApp {
@@ -492,6 +581,7 @@ impl PinfallApp {
         cc: &eframe::CreationContext<'_>,
         prepared: Prepared,
         live_boot: Option<LiveBoot>,
+        live_db: Option<PathBuf>,
     ) -> Result<Self, AppError> {
         let cjk_installed = crate::fonts::install(&cc.egui_ctx);
         let mut i18n = prepared.i18n;
@@ -532,12 +622,41 @@ impl PinfallApp {
         };
 
         let now = Instant::now();
-        let camera = CameraController::new(Camera::new(
+        let mut camera = CameraController::new(Camera::new(
             Viewport::new(1.0, 1.0, 1.0).expect("占位视口合法"),
         ));
-        let float_position = prepared.settings.float_position.map(|[x, y]| pos2(x, y));
-        let float_open = prepared.settings.float_open;
-        let float_click_through = prepared.settings.float_click_through;
+        // 相机中心会被视口夹取，而首帧之前只有占位视口；恢复动作留到拿到真实视口后。
+        let saved_camera = prepared.settings.camera;
+        let camera_restore = Some((saved_camera.lat, saved_camera.lon, saved_camera.zoom));
+        if let Err(error) = camera.camera_mut().set_zoom(saved_camera.zoom) {
+            tracing::warn!(%error, "设置里的缩放倍率无效，改用默认值");
+        }
+        let float_position = prepared.settings.float.position.map(|[x, y]| pos2(x, y));
+        let float_open = prepared.settings.float.open;
+        let float_click_through = prepared.settings.float.passthrough;
+        let effects_requested = WindowEffects {
+            always_on_top: prepared.settings.effects.always_on_top,
+            click_through: prepared.settings.effects.click_through,
+        };
+        let has_data = prepared.has_data;
+
+        // 有数据时启动采集就是「后台刷新」，先出图；没有数据才进加载层。
+        let mut scheduler = None;
+        let mut refresh = None;
+        let mut live_loading = None;
+        if let Some(boot) = live_boot {
+            scheduler = Some(RefreshScheduler::new(Utc::now()));
+            if has_data {
+                refresh = Some(RefreshRun {
+                    boot,
+                    trigger: Trigger::Startup,
+                    started: now,
+                });
+            } else {
+                live_loading = Some(boot);
+            }
+        }
+
         Ok(Self {
             theme: prepared.theme,
             i18n,
@@ -546,7 +665,8 @@ impl PinfallApp {
             grid: prepared.grid,
             capabilities: prepared.capabilities,
             field: prepared.field,
-            live_stale: false,
+            stored_at: prepared.stored_at,
+            has_data,
             field_generation: 1,
             clock: now,
             last_frame: now,
@@ -555,11 +675,14 @@ impl PinfallApp {
             scene_level: 0,
             base_layer: None,
             camera,
+            camera_restore,
             surface,
             selected: None,
             settings: prepared.settings,
             settings_path: prepared.settings_path,
-            effects_requested: WindowEffects::default(),
+            settings_dirty_since: None,
+            settings_error: None,
+            effects_requested,
             effects: WindowEffects::default(),
             tray,
             visible: true,
@@ -569,14 +692,16 @@ impl PinfallApp {
             float_position,
             // 恢复出来的浮窗要在第一帧重新下发一次位置。
             float_position_pending: float_open,
-            float_position_dirty_at: None,
             main_outer: None,
             notice: (!notices.is_empty()).then(|| notices.join(" · ")),
             demo: prepared.demo,
             origin: prepared.origin,
-            live_db: live_boot.as_ref().map(|boot| boot.db.clone()),
-            live_loading: live_boot,
+            live_loading,
+            live_started: now,
+            live_db,
             live_error: None,
+            scheduler,
+            refresh,
             fitted_to_screen: false,
         })
     }
@@ -600,14 +725,19 @@ impl PinfallApp {
         build_tray_labels(self.labels())
     }
 
-    /// 当前数据的新鲜度（M4.1 临时口径，见 [`freshness`]）。
-    fn freshness(&self) -> Freshness {
-        freshness(Utc::now(), &self.field.window, self.live_stale)
+    /// 当前数据的新鲜度：`stored_at` 优先，缺失时退回窗口结束（见 [`freshness`]）。
+    fn freshness_state(&self) -> FreshnessState {
+        freshness::classify(Utc::now(), &self.field.window, self.stored_at, self.demo)
     }
 
     fn tick(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
         self.poll_live_boot(ctx);
+        self.poll_refresh(ctx);
+        self.maybe_start_refresh();
+        self.sync_camera_setting();
+        self.flush_settings_if_due(now);
+        self.schedule_wakeups(ctx);
         let animating = self.anim_is_active();
         if animating {
             ctx.request_repaint();
@@ -619,89 +749,341 @@ impl PinfallApp {
         }
     }
 
-    /// 轮询后台实时构建；成功后主线程打开库并整体接管真实数据。
+    /// 没有用户操作时也要按计划醒来：设置防抖写盘与下一次定时刷新。
+    ///
+    /// egui 只在有事件时重绘，不主动安排唤醒的话 60 分钟周期永远不会触发。
+    fn schedule_wakeups(&self, ctx: &egui::Context) {
+        if self.settings_dirty_since.is_some() {
+            ctx.request_repaint_after(SETTINGS_DEBOUNCE);
+        }
+        if !self.has_data || self.refresh.is_some() || self.live_loading.is_some() {
+            return;
+        }
+        let Some(due) = self.scheduler.as_ref().and_then(|s| s.next_due()) else {
+            return;
+        };
+        // 最长一分钟唤醒一次：既不会错过到点，也不会让定时器精度成为负担。
+        let wait_ms = (due - Utc::now()).num_milliseconds().max(0) as u64;
+        ctx.request_repaint_after(Duration::from_millis(wait_ms.min(60_000)));
+    }
+
+    /// 轮询首次采集；成功后主线程打开库并整体接管真实数据。
     fn poll_live_boot(&mut self, ctx: &egui::Context) {
         let Some(boot) = self.live_loading.take() else {
             return;
         };
-        match boot.receiver.try_recv() {
-            Ok(result) => self.finish_live_boot(result),
-            Err(mpsc::TryRecvError::Empty) => {
+        match boot.try_result() {
+            Some(result) => self.finish_live_boot(result),
+            None => {
                 self.live_loading = Some(boot);
-                ctx.request_repaint_after(Duration::from_millis(120));
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.finish_live_boot(Err("实时构建线程意外结束".to_owned()));
+                // 加载层的阶段文案与已用时间需要持续刷新。
+                ctx.request_repaint_after(REFRESH_POLL);
             }
         }
     }
 
-    /// 实时构建结束：无论成功还是失败，都尝试打开同一个本地库。
+    /// 首次采集结束：无论成功还是失败，都尝试打开同一个本地库。
     ///
-    /// 构建失败但库里有上次成功的数据时，显示上次真实数据并给出明确提示；
+    /// 构建失败但库里已有上次成功的数据时，显示上次真实数据并保留失败提示；
     /// 库也不可用时才进入错误层。绝不退回演示数据。
-    fn finish_live_boot(&mut self, result: Result<(), String>) {
-        let Some(db) = self.live_db.clone() else {
-            self.live_error = Some("实时库路径丢失".to_owned());
+    fn finish_live_boot(&mut self, result: Result<(), LiveFailure>) {
+        let now = Utc::now();
+        self.record_outcome(&result, now);
+        let loaded = self
+            .live_db
+            .clone()
+            .ok_or(AppError::MissingLiveStore)
+            .and_then(|db| {
+                Prepared::load(RunOptions {
+                    db: Some(db),
+                    ..RunOptions::default()
+                })
+            });
+        match loaded {
+            Ok(prepared) => self.adopt(prepared),
+            Err(error) => {
+                let template = self.labels().status.live_failed.clone();
+                let detail =
+                    failure_detail(&result, self.labels()).unwrap_or_else(|| error.to_string());
+                self.live_error = Some(fill(&template, &[("detail", &detail)]));
+            }
+        }
+    }
+
+    /// 轮询后台刷新；失败时只更新提示条，地图保持上一张。
+    fn poll_refresh(&mut self, ctx: &egui::Context) {
+        let Some(run) = self.refresh.take() else {
             return;
         };
-        let loaded = Prepared::load(RunOptions {
-            db: Some(db),
-            ..RunOptions::default()
-        });
-        match loaded {
-            Ok(prepared) => {
-                // 实时更新失败时显示的是上次成功数据：新鲜度徽标必须标成陈旧。
-                self.live_stale = result.is_err();
-                self.adopt(prepared);
-                if let Err(detail) = result {
-                    let message = fill(&self.labels().status.live_stale, &[("detail", &detail)]);
-                    self.notice = Some(message);
-                }
-            }
-            Err(error) => {
-                let detail = match result {
-                    Err(detail) => detail,
-                    Ok(()) => error.to_string(),
-                };
-                self.live_error = Some(fill(
-                    &self.labels().status.live_failed,
-                    &[("detail", &detail)],
-                ));
+        match run.boot.try_result() {
+            Some(result) => self.finish_refresh(run, result),
+            None => {
+                self.refresh = Some(run);
+                // 「已用 X 秒」与取消按钮需要持续重绘。
+                ctx.request_repaint_after(REFRESH_POLL);
             }
         }
     }
 
-    /// 用真实数据替换占位状态，并清掉依赖旧数据的选中项与场景缓存。
+    /// 刷新结束：成功则重读本地库并接管，失败保留上一张地图。
+    fn finish_refresh(&mut self, run: RefreshRun, result: Result<(), LiveFailure>) {
+        let now = Utc::now();
+        tracing::info!(
+            trigger = ?run.trigger,
+            elapsed_s = run.started.elapsed().as_secs(),
+            ok = result.is_ok(),
+            "refresh finished"
+        );
+        if result.is_ok() {
+            match self.reload_from_store() {
+                Ok(()) => self.record_outcome(&Ok(()), now),
+                Err(error) => {
+                    let failure = LiveFailure::Failed(error.to_string());
+                    self.record_outcome(&Err(failure), now);
+                }
+            }
+        } else {
+            // 失败不重读快照：屏幕上必须是上一次成功的那一帧。
+            self.record_outcome(&result, now);
+            if matches!(result, Err(LiveFailure::Cancelled)) {
+                self.notice = Some(self.labels().status.refresh_cancelled.clone());
+            }
+        }
+    }
+
+    /// 重读本地库并接管当前观看窗口。
+    fn reload_from_store(&mut self) -> Result<(), AppError> {
+        let db = self.live_db.clone().ok_or(AppError::MissingLiveStore)?;
+        let prepared = Prepared::load(RunOptions {
+            db: Some(db),
+            ..RunOptions::default()
+        })?;
+        self.adopt(prepared);
+        Ok(())
+    }
+
+    /// 把一次采集结果写进调度状态机；没有调度器（演示/单库模式）时什么也不做。
+    fn record_outcome(&mut self, result: &Result<(), LiveFailure>, now: DateTime<Utc>) {
+        let detail = failure_detail(result, self.i18n.labels());
+        let Some(scheduler) = self.scheduler.as_mut() else {
+            return;
+        };
+        match detail {
+            None => scheduler.on_success(now),
+            Some(detail) if matches!(result, Err(LiveFailure::Cancelled)) => {
+                scheduler.on_cancelled(now);
+                tracing::info!(%detail, "refresh cancelled by user");
+            }
+            Some(detail) => scheduler.on_failure(now, detail),
+        }
+    }
+
+    /// 定时器到点时启动一次后台刷新。
+    fn maybe_start_refresh(&mut self) {
+        if !self.has_data || self.refresh.is_some() || self.live_loading.is_some() {
+            return;
+        }
+        let now = Utc::now();
+        let Some(trigger) = self
+            .scheduler
+            .as_mut()
+            .and_then(|scheduler| scheduler.tick(now))
+        else {
+            return;
+        };
+        self.start_refresh(trigger);
+    }
+
+    /// 启动采集子进程；同一时间只允许一个。
+    fn start_refresh(&mut self, trigger: Trigger) {
+        if self.refresh.is_some() || self.live_loading.is_some() {
+            return;
+        }
+        let Some(db) = self.live_db.clone() else {
+            return;
+        };
+        self.refresh = Some(RefreshRun {
+            boot: LiveBoot::spawn(db),
+            trigger,
+            started: Instant::now(),
+        });
+    }
+
+    /// 溢出菜单的「立即刷新」：受 30 分钟最短间隔约束。
+    fn manual_refresh(&mut self) {
+        if self.refresh.is_some() || self.live_loading.is_some() {
+            return;
+        }
+        let now = Utc::now();
+        let outcome = match self.scheduler.as_mut() {
+            Some(scheduler) => scheduler.manual(now),
+            None => return,
+        };
+        match outcome {
+            Ok(trigger) => self.start_refresh(trigger),
+            Err(remaining) => {
+                let template = self.labels().status.refresh_too_soon.clone();
+                let minutes = remaining.num_minutes().max(1).to_string();
+                self.notice = Some(fill(&template, &[("n", &minutes)]));
+            }
+        }
+    }
+
+    /// 失败提示条上的「重试」：失败后不受手动间隔约束。
+    fn retry_refresh(&mut self) {
+        if self.refresh.is_some() || self.live_loading.is_some() {
+            return;
+        }
+        let now = Utc::now();
+        if let Some(trigger) = self
+            .scheduler
+            .as_mut()
+            .and_then(|scheduler| scheduler.retry(now))
+        {
+            self.start_refresh(trigger);
+        }
+    }
+
+    /// 取消在途刷新：只置取消位，结果仍由 [`Self::poll_refresh`] 统一处理。
+    fn cancel_refresh(&mut self) {
+        if let Some(run) = &self.refresh {
+            run.boot.cancel();
+        }
+        if let Some(boot) = &self.live_loading {
+            boot.cancel();
+        }
+    }
+
+    /// 用给定数据整体替换当前状态，并清掉依赖旧数据的场景缓存。
+    ///
+    /// 相机不被重置；选中的地点在新数据里仍存在时保留，否则清除。
     fn adopt(&mut self, prepared: Prepared) {
+        let keep = self
+            .selected
+            .clone()
+            .filter(|place| prepared.field.cell(place).is_some());
         self.source = prepared.source;
         self.field = prepared.field;
+        self.stored_at = prepared.stored_at;
         self.demo = prepared.demo;
         self.origin = prepared.origin;
-        self.selected = None;
+        self.has_data = prepared.has_data;
+        self.selected = keep;
         self.heat_scene = None;
         self.scene_generation = 0;
         self.base_layer = None;
         self.field_generation = self.field_generation.saturating_add(1);
         self.live_error = None;
+        self.sync_window_setting();
     }
 
+    /// 记住当前观看窗口的粒度与结束时刻；变化才标脏。
+    fn sync_window_setting(&mut self) {
+        let window = &self.field.window;
+        if self.settings.window.granularity != window.granularity
+            || self.settings.window.end_utc != Some(window.end_utc)
+        {
+            self.settings.window.granularity = window.granularity;
+            self.settings.window.end_utc = Some(window.end_utc);
+            self.mark_settings_dirty();
+        }
+    }
+
+    /// 相机视角变化时写入设置；像素级抖动由容差吸收。
+    ///
+    /// 待恢复的视角还没应用时不写回，否则会用占位视口夹出来的中心覆盖真实设置。
+    fn sync_camera_setting(&mut self) {
+        if self.camera_restore.is_some() {
+            return;
+        }
+        let (lat, lon) = self.camera.camera().center_latlon();
+        let zoom = self.camera.camera().zoom();
+        let saved = &mut self.settings.camera;
+        let changed = (saved.lat - lat).abs() > CAMERA_EPSILON_DEG
+            || (saved.lon - lon).abs() > CAMERA_EPSILON_DEG
+            || (saved.zoom - zoom).abs() > CAMERA_EPSILON_ZOOM;
+        if changed {
+            saved.lat = lat;
+            saved.lon = lon;
+            saved.zoom = zoom;
+            self.mark_settings_dirty();
+        }
+    }
+
+    /// 标记设置待落盘：只置位，由 600ms 防抖统一写盘。
+    fn mark_settings_dirty(&mut self) {
+        self.settings_dirty_since = Some(Instant::now());
+    }
+
+    /// 立即写盘；失败变成持久可见状态，而不是闪一次提示。
+    fn flush_settings(&mut self) {
+        self.settings_dirty_since = None;
+        let Some(path) = self.settings_path.clone() else {
+            return;
+        };
+        match self.settings.save(&path) {
+            Ok(()) => self.settings_error = None,
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "设置写盘失败");
+                self.settings_error = Some(error.to_string());
+            }
+        }
+    }
+
+    /// 防抖到点才写盘；写失败也停止重试，避免每 600ms 打一次盘。
+    fn flush_settings_if_due(&mut self, now: Instant) {
+        let Some(since) = self.settings_dirty_since else {
+            return;
+        };
+        if now.saturating_duration_since(since) >= SETTINGS_DEBOUNCE {
+            self.flush_settings();
+        }
+    }
+
+    /// 首次采集失败后的重试。
     fn retry_live(&mut self) {
+        if self.live_loading.is_some() {
+            return;
+        }
         let Some(db) = self.live_db.clone() else {
             return;
         };
         self.live_error = None;
-        self.live_loading = Some(LiveBoot {
-            db: db.clone(),
-            receiver: crate::live_boot::spawn_live_build(db),
-        });
+        self.live_started = Instant::now();
+        self.live_loading = Some(LiveBoot::spawn(db));
     }
 
-    /// 实时模式的整窗加载/错误层；占位地图被完全不透明的画布覆盖。
+    /// 加载层里的「先用演示数据看看」：明确标注 demo，不自动切换。
+    fn use_demo(&mut self) {
+        self.cancel_refresh();
+        self.refresh = None;
+        self.live_loading = None;
+        self.scheduler = None;
+        self.live_error = None;
+        match Prepared::load(RunOptions {
+            demo: true,
+            ..RunOptions::default()
+        }) {
+            Ok(prepared) => self.adopt(prepared),
+            Err(error) => {
+                let template = self.labels().status.live_failed.clone();
+                let detail = error.to_string();
+                self.live_error = Some(fill(&template, &[("detail", &detail)]));
+            }
+        }
+    }
+
+    /// 实时模式的加载/错误层；占位地图被完全不透明的画布覆盖。
+    ///
+    /// 不做骨架帧：要么是纯文字进度（阶段、已用时间、取消），要么是显式错误与下一步。
     fn live_overlay(&mut self, ui: &mut Ui) {
         let labels = self.labels().clone();
         let mut retry = false;
         let mut exit = false;
+        let mut demo = false;
+        let mut cancel = false;
+        let elapsed = self.live_started.elapsed().as_secs();
+        let first_run = !self.settings.first_run_done;
         CentralPanel::default()
             .frame(Frame::new().fill(color(self.theme.palette.canvas)))
             .show(ui, |ui| {
@@ -710,12 +1092,29 @@ impl PinfallApp {
                         if self.live_loading.is_some() {
                             ui.spinner();
                             ui.heading(&labels.status.live_loading);
-                            ui.label(&labels.status.live_loading_hint);
+                            ui.label(&labels.status.live_phase);
+                            ui.label(fill(
+                                &labels.status.live_elapsed,
+                                &[("n", &elapsed.to_string())],
+                            ));
+                            if first_run {
+                                ui.add_space(8.0);
+                                ui.label(&labels.status.first_run_note);
+                            }
+                            ui.add_space(8.0);
+                            if ui.button(&labels.status.live_cancel).clicked() {
+                                cancel = true;
+                            }
                         } else if let Some(error) = &self.live_error {
                             ui.heading(&labels.status.live_failed_title);
                             ui.label(error);
+                            ui.add_space(8.0);
                             if ui.button(&labels.status.live_retry).clicked() {
                                 retry = true;
+                            }
+                            // 演示数据必须由用户显式选择，失败时不自动切换。
+                            if ui.button(&labels.status.live_demo).clicked() {
+                                demo = true;
                             }
                             if ui.button(&labels.status.live_exit).clicked() {
                                 exit = true;
@@ -724,12 +1123,30 @@ impl PinfallApp {
                     });
                 });
             });
+        if first_run {
+            // 首跑说明只出现一次，只要展示过就落盘。
+            self.settings.first_run_done = true;
+            self.mark_settings_dirty();
+        }
+        if cancel {
+            self.cancel_live();
+        }
         if retry {
             self.retry_live();
+        }
+        if demo {
+            self.use_demo();
         }
         if exit {
             self.allow_exit = true;
             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    /// 取消首次采集：只置取消位，结果由轮询统一收尾。
+    fn cancel_live(&mut self) {
+        if let Some(boot) = &self.live_loading {
+            boot.cancel();
         }
     }
 
@@ -757,20 +1174,34 @@ impl PinfallApp {
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(Pos2::new(24.0, 24.0)));
     }
 
+    /// 关闭请求：托盘可用时隐藏到托盘（首次提示一次），否则真正退出。
+    ///
+    /// 退出前一定会 flush 设置并结束在途采集，避免留下孤儿进程和丢失的改动。
     fn handle_close(&mut self, ctx: &egui::Context) {
-        if ctx.input(|input| input.viewport().close_requested()) && self.float_open {
-            self.save_float_position();
-            self.float_position_dirty_at = None;
+        if !ctx.input(|input| input.viewport().close_requested()) {
+            return;
         }
-        if ctx.input(|input| input.viewport().close_requested())
-            && should_hide_on_close(self.tray.is_some(), self.allow_exit)
-        {
+        self.flush_settings();
+        if should_hide_on_close(self.tray.is_some(), self.allow_exit, self.visible) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
             self.visible = false;
             if let Some(tray) = &self.tray {
                 tray.set_visible_state(false, &self.tray_labels());
             }
+            if should_show_tray_hint(
+                self.tray.is_some(),
+                self.settings.tray_hint_shown,
+                self.allow_exit,
+                true,
+            ) {
+                self.settings.tray_hint_shown = true;
+                self.mark_settings_dirty();
+                self.notice = Some(self.labels().status.tray_hint.clone());
+            }
+        } else {
+            // 真正退出（含已隐藏时的关闭请求）：结束在途采集，不留孤儿进程。
+            self.cancel_refresh();
         }
     }
 
@@ -790,10 +1221,14 @@ impl PinfallApp {
             }
             TrayCommand::ToggleAlwaysOnTop => {
                 self.effects_requested.always_on_top = !self.effects_requested.always_on_top;
+                self.settings.effects.always_on_top = self.effects_requested.always_on_top;
+                self.mark_settings_dirty();
                 self.apply_effects(ctx);
             }
             TrayCommand::ToggleClickThrough => {
                 self.effects_requested.click_through = !self.effects_requested.click_through;
+                self.settings.effects.click_through = self.effects_requested.click_through;
+                self.mark_settings_dirty();
                 self.apply_effects(ctx);
             }
             TrayCommand::Exit => {
@@ -858,53 +1293,43 @@ impl PinfallApp {
         self.i18n.set_language(language);
         self.settings.language = LanguageSetting::from_language(language);
         self.notice = None;
-        self.persist_settings();
+        self.mark_settings_dirty();
         ctx.send_viewport_cmd(ViewportCommand::Title(self.labels().app.title.clone()));
         if let Some(tray) = &self.tray {
             tray.set_labels(&self.tray_labels());
         }
     }
 
-    fn persist_settings(&mut self) {
-        let Some(path) = &self.settings_path else {
-            return;
-        };
-        if let Err(error) = self.settings.save(path) {
-            let message = fill(
-                &self.labels().status.settings_save_failed,
-                &[("detail", &error.to_string())],
-            );
-            self.notice = Some(message);
-        }
-    }
-
-    /// 打开或关闭浮窗，并立即持久化；打开时重新下发一次初始位置。
+    /// 打开或关闭浮窗；打开时重新下发一次初始位置。
     fn set_float_open(&mut self, open: bool) {
         if self.float_open == open {
             return;
         }
         self.float_open = open;
-        self.settings.float_open = open;
+        self.settings.float.open = open;
         if open {
             self.float_position_pending = true;
         }
-        self.persist_settings();
+        self.mark_settings_dirty();
     }
 
     /// 切换浮窗点击穿透；默认关闭，保证双击能回到主窗。
     fn toggle_float_click_through(&mut self) {
         self.float_click_through = !self.float_click_through;
-        self.settings.float_click_through = self.float_click_through;
-        self.persist_settings();
+        self.settings.float.passthrough = self.float_click_through;
+        self.mark_settings_dirty();
     }
 
-    /// 记录浮窗当前位置并落盘；写盘失败由 [`Self::persist_settings`] 提示，不静默丢弃。
+    /// 记录浮窗当前位置；落盘交给统一的 600ms 防抖，写失败由持久标记提示。
     fn save_float_position(&mut self) {
         let Some(position) = self.float_position else {
             return;
         };
-        self.settings.float_position = Some([position.x, position.y]);
-        self.persist_settings();
+        if self.settings.float.position == Some([position.x, position.y]) {
+            return;
+        }
+        self.settings.float.position = Some([position.x, position.y]);
+        self.mark_settings_dirty();
     }
 
     fn select(&mut self, place: Option<PlaceId>) {
@@ -918,6 +1343,13 @@ impl PinfallApp {
             Action::ToggleFloatClickThrough => self.toggle_float_click_through(),
             Action::Select(place) => self.select(place),
             Action::DismissNotice => self.notice = None,
+            Action::RefreshNow => self.manual_refresh(),
+            Action::RetryRefresh => self.retry_refresh(),
+            Action::CancelRefresh => self.cancel_refresh(),
+            Action::Exit => {
+                self.allow_exit = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
         }
         ctx.request_repaint();
     }
@@ -977,16 +1409,25 @@ impl PinfallApp {
     // ------------------------------------------------------------------
 
     fn top_bar(&self, ui: &mut Ui) -> Option<Action> {
+        let labels = self.labels();
+        let settings_unsaved = self.settings_error.as_ref().map(|detail| {
+            fill(
+                &labels.status.settings_unsaved,
+                &[("detail", detail.as_str())],
+            )
+        });
         Self::top_bar_ui(
             ui,
             &TopBarContext {
                 theme: &self.theme,
-                labels: self.labels(),
+                labels,
                 window: &self.field.window,
-                freshness: self.freshness(),
+                freshness: self.freshness_state(),
                 language: self.i18n.language(),
                 float_open: self.float_open,
                 float_click_through: self.float_click_through,
+                can_refresh: self.scheduler.is_some() && self.has_data,
+                settings_unsaved,
             },
         )
     }
@@ -1017,19 +1458,32 @@ impl PinfallApp {
                 },
             );
 
-            // 中间只回答两件事：数据覆盖到哪个时刻、这份数据是否还新鲜。
+            // 中间只回答两件事：这份数据有多旧、它还新不新鲜。
             ui.allocate_ui_with_layout(
                 vec2(middle, height),
                 Layout::centered_and_justified(egui::Direction::LeftToRight),
                 |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(as_of_end_text(labels, bar.window))
-                                .font(caption_font(theme))
-                                .color(color(theme.palette.text_secondary)),
+                            RichText::new(freshness::reference_text(
+                                labels,
+                                bar.window,
+                                bar.freshness,
+                            ))
+                            .font(caption_font(theme))
+                            .color(color(theme.palette.text_secondary)),
                         );
                         ui.add_space(4.0);
-                        freshness_badge(ui, bar.freshness, theme, labels);
+                        freshness_badge(ui, bar.freshness.freshness, theme, labels);
+                        if let Some(text) = &bar.settings_unsaved {
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("⚠")
+                                    .font(caption_font(theme))
+                                    .color(color(theme.palette.heat_high)),
+                            )
+                            .on_hover_text(text.as_str());
+                        }
                     });
                 },
             );
@@ -1047,7 +1501,7 @@ impl PinfallApp {
         action
     }
 
-    /// 顶栏右侧只剩溢出菜单：语言、浮窗开关与浮窗点击穿透。
+    /// 顶栏右侧只剩溢出菜单：语言、浮窗开关、浮窗点击穿透、立即刷新与退出。
     ///
     /// 抽成独立函数是为了直接断言「内容宽度不超过分配宽度」：`right_to_left` 布局在
     /// 内容超宽时会向左侧溢出，仅看顶栏右边界发现不了。
@@ -1092,6 +1546,19 @@ impl PinfallApp {
                     menu_action = Some(Action::ToggleFloatClickThrough);
                     ui.close();
                 }
+                if bar.can_refresh {
+                    ui.separator();
+                    if ui.button(&labels.menu.refresh).clicked() {
+                        menu_action = Some(Action::RefreshNow);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                // 退出必须永远可达：隐藏到托盘后这里是唯一的图形入口。
+                if ui.button(&labels.menu.exit).clicked() {
+                    menu_action = Some(Action::Exit);
+                    ui.close();
+                }
             },
         )
         .response
@@ -1099,6 +1566,50 @@ impl PinfallApp {
         if let Some(value) = menu_action {
             action = Some(value);
         }
+        action
+    }
+
+    /// 刷新状态条：在途时给已用时间与取消，失败时给原因与重试。
+    ///
+    /// 与一次性的 notice 不同，失败原因会一直留在这里，直到下一次刷新成功。
+    fn refresh_bar(&self, ui: &mut Ui) -> Option<Action> {
+        let labels = self.labels();
+        let theme = &self.theme;
+        let mut action = None;
+        let running = self.refresh.as_ref();
+        let failure = self
+            .scheduler
+            .as_ref()
+            .and_then(|scheduler| scheduler.last_error());
+        if running.is_none() && failure.is_none() {
+            return None;
+        }
+        ui.horizontal(|ui| {
+            let (text, tone) = match (running, failure) {
+                (Some(run), _) => (
+                    fill(
+                        &labels.status.refresh_running,
+                        &[("n", &run.started.elapsed().as_secs().to_string())],
+                    ),
+                    color(theme.palette.text_muted),
+                ),
+                (None, Some(detail)) => (
+                    fill(&labels.status.refresh_failed, &[("detail", detail)]),
+                    color(theme.palette.heat_high),
+                ),
+                (None, None) => return,
+            };
+            ui.label(RichText::new(text).font(caption_font(theme)).color(tone));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if running.is_some() {
+                    if ui.button(&labels.status.live_cancel).clicked() {
+                        action = Some(Action::CancelRefresh);
+                    }
+                } else if ui.button(&labels.status.live_retry).clicked() {
+                    action = Some(Action::RetryRefresh);
+                }
+            });
+        });
         action
     }
 
@@ -1149,6 +1660,14 @@ impl PinfallApp {
             .expect("目标尺寸已保证为正");
         if self.camera.camera().viewport() != viewport {
             self.camera.set_viewport(viewport);
+        }
+        // 真实视口就绪后才恢复上次的视角：中心点必须按真实视口夹取。
+        if let Some((lat, lon, zoom)) = self.camera_restore.take() {
+            let camera = self.camera.camera_mut();
+            if let Err(error) = camera.set_zoom(zoom) {
+                tracing::warn!(%error, "恢复缩放失败，沿用默认值");
+            }
+            camera.center_on(lat, lon);
         }
 
         self.grid
@@ -1609,14 +2128,15 @@ impl PinfallApp {
         let click_through = self.float_click_through;
         let language = self.i18n.language();
         let window = self.field.window.clone();
+        let freshness = self.freshness_state();
         let top = self
             .field
             .cells
             .iter()
             .max_by(|a, b| a.heat.total_cmp(&b.heat));
         let view = FloatView {
-            as_of: as_of_end_text(&labels, &window),
-            freshness: self.freshness(),
+            reference: freshness::reference_text(&labels, &window, freshness),
+            freshness: freshness.freshness,
             headline: top.map(|cell| primary_name(cell, language).to_owned()),
             heat: top.map_or(0.0, |cell| cell.heat),
             counts: top.map_or_else(String::new, |cell| {
@@ -1733,18 +2253,11 @@ impl PinfallApp {
                 .is_none_or(|old| (old - position).length() > 0.5);
             if changed {
                 self.float_position = Some(position);
-                self.float_position_dirty_at = Some(Instant::now());
+                self.save_float_position();
             }
         }
         if save {
             self.save_float_position();
-            self.float_position_dirty_at = None;
-        } else if let Some(since) = self.float_position_dirty_at
-            && since.elapsed() >= std::time::Duration::from_millis(600)
-        {
-            // 拖动结束后系统未必把 mouse-up 回传给浮窗视口，因此用防抖兜底落盘。
-            self.save_float_position();
-            self.float_position_dirty_at = None;
         }
         if close {
             self.set_float_open(false);
@@ -1754,8 +2267,8 @@ impl PinfallApp {
 
 /// 浮窗一帧要展示的四行内容；绘制前一次算好，绘制函数只做排版。
 struct FloatView {
-    /// 数据截至（窗口结束）。
-    as_of: String,
+    /// 更新于 X 前，或没有写入时刻时的「数据截至」。
+    reference: String,
     freshness: Freshness,
     /// 最高热点名称；`None` 表示本窗口没有任何信号。
     headline: Option<String>,
@@ -1783,14 +2296,9 @@ fn paint_float(
     let primary = color(theme.palette.text_primary);
     let font_legend = legend_font(theme);
 
-    let as_of = painter.layout_no_wrap(view.as_of.clone(), font_legend.clone(), secondary);
-    let (badge_text, badge_color) = match view.freshness {
-        Freshness::Fresh => (labels.freshness.fresh.clone(), muted),
-        Freshness::Stale => (
-            labels.freshness.stale.clone(),
-            color(theme.palette.heat_high),
-        ),
-    };
+    let as_of = painter.layout_no_wrap(view.reference.clone(), font_legend.clone(), secondary);
+    let badge_color = freshness_tone(theme, view.freshness);
+    let badge_text = freshness::badge_text(labels, view.freshness).to_owned();
     let badge = painter.layout_no_wrap(badge_text, font_legend.clone(), badge_color);
     let headline = painter.layout_no_wrap(
         view.headline
@@ -1928,6 +2436,31 @@ impl eframe::App for PinfallApp {
                 )
                 .show(ui, |ui| {
                     if let Some(value) = self.notice_bar(ui) {
+                        action = Some(value);
+                    }
+                });
+        }
+
+        // 刷新状态条与一次性 notice 分开：失败原因必须一直可见，直到下次成功。
+        let has_refresh_bar = self.refresh.is_some()
+            || self
+                .scheduler
+                .as_ref()
+                .is_some_and(|s| s.last_error().is_some());
+        if has_refresh_bar {
+            Panel::top("pinfall_refresh")
+                .frame(
+                    Frame::new()
+                        .fill(Color32::TRANSPARENT)
+                        .inner_margin(Margin {
+                            left: OUTER_MARGIN,
+                            right: OUTER_MARGIN,
+                            top: 0,
+                            bottom: 8,
+                        }),
+                )
+                .show(ui, |ui| {
+                    if let Some(value) = self.refresh_bar(ui) {
                         action = Some(value);
                     }
                 });
@@ -2167,10 +2700,7 @@ fn freshness_badge(
     theme: &Theme,
     labels: &Labels,
 ) -> egui::Response {
-    let (text, tone) = match freshness {
-        Freshness::Fresh => (&labels.freshness.fresh, color(theme.palette.text_muted)),
-        Freshness::Stale => (&labels.freshness.stale, color(theme.palette.heat_high)),
-    };
+    let tone = freshness_tone(theme, freshness);
     Frame::new()
         .fill(Color32::from_rgba_unmultiplied(
             tone.r(),
@@ -2181,7 +2711,11 @@ fn freshness_badge(
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::symmetric(6, 2))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).font(legend_font(theme)).color(tone));
+            ui.label(
+                RichText::new(freshness::badge_text(labels, freshness))
+                    .font(legend_font(theme))
+                    .color(tone),
+            );
         })
         .response
 }
@@ -2202,47 +2736,28 @@ fn build_tray_labels(labels: &Labels) -> TrayLabels {
 mod tests {
     use super::*;
     use crate::source;
-    use chrono::{Duration as ChronoDuration, TimeZone};
 
     #[test]
-    fn freshness_marks_old_windows_and_failed_live_updates_as_stale() {
-        let end = Utc
-            .with_ymd_and_hms(2026, 12, 11, 0, 0, 0)
-            .single()
-            .expect("时刻合法");
-        let window = Window::ending_at(end, pinfall_types::Granularity::Day).expect("日窗口");
-
-        // 窗口刚结束：新鲜。
-        assert_eq!(
-            freshness(end + ChronoDuration::hours(2), &window, false),
-            Freshness::Fresh
-        );
-        // 超过 STALE_AFTER_HOURS：陈旧。
-        assert_eq!(
-            freshness(
-                end + ChronoDuration::hours(STALE_AFTER_HOURS + 1),
-                &window,
-                false
-            ),
-            Freshness::Stale
-        );
-        // 实时更新失败时一律标陈旧，即使窗口还很新。
-        assert_eq!(
-            freshness(end + ChronoDuration::hours(1), &window, true),
-            Freshness::Stale
-        );
-    }
-
-    #[test]
-    fn as_of_end_states_the_window_end_only() {
+    fn failure_details_are_typed_and_localized() {
         let i18n = I18n::embedded(Language::Zh).expect("文案");
-        let field = source::sample_field().expect("样例");
-        let text = as_of_end_text(i18n.labels(), &field.window);
-        assert!(text.contains("数据截至"), "{text}");
-        assert!(text.contains("12-11 00:00 UTC"), "{text}");
-        assert!(!text.contains('{'), "模板占位必须全部替换：{text}");
-        // 顶栏只报窗口结束，不再把「覆盖未知」之类的摘要混进来。
-        assert!(!text.contains("覆盖"), "{text}");
+        let labels = i18n.labels();
+        assert_eq!(failure_detail(&Ok(()), labels), None);
+        assert_eq!(
+            failure_detail(&Err(LiveFailure::Timeout), labels).as_deref(),
+            Some(labels.status.live_timeout.as_str())
+        );
+        assert_eq!(
+            failure_detail(&Err(LiveFailure::Interrupted), labels).as_deref(),
+            Some(labels.status.live_interrupted.as_str())
+        );
+        assert_eq!(
+            failure_detail(&Err(LiveFailure::Cancelled), labels).as_deref(),
+            Some(labels.status.refresh_cancelled.as_str())
+        );
+        assert_eq!(
+            failure_detail(&Err(LiveFailure::Failed("退出码 1".to_owned())), labels).as_deref(),
+            Some("退出码 1")
+        );
     }
 
     #[test]
@@ -2282,6 +2797,8 @@ mod tests {
                 &labels.menu.more,
                 &labels.menu.language,
                 &labels.menu.click_through,
+                &labels.menu.refresh,
+                &labels.menu.exit,
                 &labels.float.toggle,
                 &labels.float.close,
             ] {
@@ -2333,10 +2850,17 @@ mod tests {
                                     theme: &theme,
                                     labels,
                                     window: &sample.window,
-                                    freshness: Freshness::Fresh,
+                                    freshness: freshness::classify(
+                                        Utc::now(),
+                                        &sample.window,
+                                        None,
+                                        false,
+                                    ),
                                     language,
                                     float_open: false,
                                     float_click_through: false,
+                                    can_refresh: true,
+                                    settings_unsaved: None,
                                 };
                                 let _ = PinfallApp::top_bar_ui(ui, &bar);
                                 painted = ui.min_rect();
@@ -2374,7 +2898,47 @@ mod tests {
         let prepared = Prepared::placeholder().expect("占位状态");
         assert!(!prepared.demo);
         assert!(prepared.origin.is_none());
+        assert!(!prepared.has_data, "占位状态不得被当作可观看数据");
+        assert!(prepared.stored_at.is_none(), "占位状态没有写入时刻");
         assert!(!prepared.field.cells.is_empty(), "占位窗口必须可加载");
+    }
+
+    /// 有快照的本地库：启动即可出图，并且新鲜度用 `stored_at` 而不是窗口结束。
+    #[test]
+    fn live_prepared_reports_stored_at_from_the_store() {
+        let dir = std::env::temp_dir().join(format!("pinfall-app-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("临时目录");
+        let path = dir.join("pinfall.sqlite");
+        let field = source::sample_field().expect("样例数据");
+        let config_hash = pinfall_store::StoreSettings::current()
+            .expect("当前存储设置")
+            .config_hash;
+        let store = pinfall_store::Store::open(&path).expect("打开库");
+        store
+            .save_snapshot(
+                &field,
+                &pinfall_store::SnapshotMeta::new(config_hash, Vec::new()),
+            )
+            .expect("保存快照");
+        drop(store);
+
+        let prepared = Prepared::load(RunOptions {
+            db: Some(path),
+            ..RunOptions::default()
+        })
+        .expect("有快照的库必须能直接加载");
+        assert!(prepared.has_data);
+        assert!(!prepared.demo);
+        let stored_at = prepared.stored_at.expect("库源必须给出写入时刻");
+        let state = freshness::classify(Utc::now(), &prepared.field.window, Some(stored_at), false);
+        assert_eq!(
+            state.basis,
+            freshness::Basis::Stored,
+            "有 stored_at 时不能退回窗口结束"
+        );
+
+        std::fs::remove_dir_all(&dir).expect("清理临时目录");
     }
 
     #[test]
@@ -2388,7 +2952,7 @@ mod tests {
         assert!(windows.len() > 1);
         assert!(windows.contains(&sample.window));
         assert_eq!(
-            latest_window(&windows),
+            select_window(None, &windows),
             Some(sample.window.clone()),
             "演示源也必须选中最新日窗口"
         );
@@ -2433,10 +2997,33 @@ mod tests {
 
     #[test]
     fn close_without_tray_is_not_cancelled() {
-        assert!(!should_hide_on_close(false, false));
-        assert!(!should_hide_on_close(false, true));
-        assert!(should_hide_on_close(true, false));
-        assert!(!should_hide_on_close(true, true));
+        assert!(!should_hide_on_close(false, false, true));
+        assert!(!should_hide_on_close(false, true, true));
+        assert!(should_hide_on_close(true, false, true));
+        assert!(!should_hide_on_close(true, true, true));
+        // 已经隐藏时关闭请求必须真正退出，否则隐藏状态永远关不掉。
+        assert!(!should_hide_on_close(true, false, false));
+    }
+
+    #[test]
+    fn tray_hint_is_shown_once_and_only_when_close_hides() {
+        assert!(
+            !should_show_tray_hint(false, false, false, true),
+            "没有托盘时关闭就是退出，不需要提示"
+        );
+        assert!(should_show_tray_hint(true, false, false, true));
+        assert!(
+            !should_show_tray_hint(true, true, false, true),
+            "提示只出现一次"
+        );
+        assert!(
+            !should_show_tray_hint(true, false, true, true),
+            "正在退出时不提示"
+        );
+        assert!(
+            !should_show_tray_hint(true, false, false, false),
+            "隐藏时关闭是退出，不是隐藏"
+        );
     }
 
     #[test]

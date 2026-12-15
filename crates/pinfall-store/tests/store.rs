@@ -280,6 +280,41 @@ fn snapshot_write_is_atomic_and_byte_reproducible() {
 }
 
 #[test]
+fn stored_at_reports_the_last_successful_write_only() {
+    let dir = temp_dir("stored-at");
+    let db = dir.join("pinfall.sqlite");
+    let store = Store::open(&db).expect("打开存储");
+    let field = fixture_field();
+    let before = Utc::now();
+    let meta = SnapshotMeta::new(config_hash(), Vec::new());
+    store.save_snapshot(&field, &meta).expect("保存快照");
+
+    let stored_at = store
+        .stored_at(&field.window)
+        .expect("读取写入时刻")
+        .expect("已保存窗口必须有 stored_at");
+    assert!(stored_at >= before, "stored_at 不得早于保存时刻");
+    assert!(stored_at <= Utc::now(), "stored_at 不得晚于读取时刻");
+
+    // 没有快照的窗口必须返回 None，而不是拿窗口结束时刻冒充。
+    let other = Window::ending_at(
+        field.window.end_utc - chrono::Duration::days(1),
+        Granularity::Day,
+    )
+    .expect("合法窗口");
+    assert_eq!(store.stored_at(&other).expect("读取"), None);
+
+    // 只读副本同样能读到这一列。
+    let reopened = Store::open_read_only(&db).expect("只读打开");
+    assert_eq!(
+        reopened.stored_at(&field.window).expect("只读读取"),
+        Some(stored_at)
+    );
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn read_only_open_preserves_database_bytes_and_sidecars() {
     let dir = temp_dir("read-only");
     let db = dir.join("pinfall.sqlite");

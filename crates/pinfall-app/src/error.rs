@@ -42,4 +42,7 @@ pub enum AppError {
     /// wgpu 渲染状态不可用。
     #[error("wgpu render state unavailable")]
     NoWgpu,
+    /// 实时模式的库路径丢失；刷新无法落盘。
+    #[error("live store path unavailable")]
+    MissingLiveStore,
 }

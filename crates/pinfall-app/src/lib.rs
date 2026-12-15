@@ -12,9 +12,11 @@ pub mod source;
 mod app;
 mod error;
 mod fonts;
+mod freshness;
 mod grid_asset;
 mod live_boot;
 mod map_gpu;
+mod refresh;
 mod windows;
 
 pub use app::{PinfallApp, RunOptions, run};

@@ -21,7 +21,12 @@
   },
   "freshness": {
     "fresh": "新鲜",
-    "stale": "陈旧"
+    "stale": "陈旧",
+    "expired": "过期",
+    "demo": "演示数据",
+    "updated_minutes": "更新于 {n} 分钟前",
+    "updated_hours": "更新于 {n} 小时前",
+    "updated_days": "更新于 {n} 天前"
   },
   "hover": {
     "keywords": "关键词"
@@ -52,7 +57,9 @@
   "menu": {
     "more": "更多",
     "language": "语言",
-    "click_through": "浮窗点击穿透"
+    "click_through": "浮窗点击穿透",
+    "refresh": "立即刷新",
+    "exit": "退出 Pinfall"
   },
   "float": {
     "title": "Pinfall 浮窗",
@@ -63,15 +70,25 @@
   "status": {
     "tray_unavailable": "系统托盘不可用：{detail}",
     "cjk_font_missing": "未找到中文字体，已切换英文界面",
-    "settings_save_failed": "设置保存失败：{detail}",
+    "settings_unsaved": "设置未能保存：{detail}",
     "settings_load_failed": "设置读取失败，已恢复默认值：{detail}",
     "live_loading": "正在采集实时新闻…",
-    "live_loading_hint": "首次启动需要联网；完成后会自动打开地图，不显示演示数据。",
+    "live_phase": "阶段：采集公开新闻源 → 生成热度快照",
+    "live_elapsed": "已用 {n} 秒",
+    "live_cancel": "取消",
+    "live_timeout": "采集超过 45 秒，已中止本次更新",
+    "live_interrupted": "采集进程意外结束",
     "live_failed_title": "实时新闻暂时不可用",
     "live_failed": "采集失败：{detail}",
-    "live_stale": "实时更新失败，显示上次成功数据：{detail}",
     "live_retry": "重试",
     "live_exit": "退出",
+    "live_demo": "先用演示数据看看",
+    "first_run_note": "纯本地 · 无账号 · 无大模型：新闻只在本机采集与计算。",
+    "tray_hint": "Pinfall 会继续在托盘运行；要退出请用托盘菜单或这里的「退出 Pinfall」。",
+    "refresh_failed": "更新失败：{detail}",
+    "refresh_running": "正在更新… 已用 {n} 秒",
+    "refresh_cancelled": "已取消本次更新",
+    "refresh_too_soon": "刚更新过，{n} 分钟后可手动刷新",
     "effect_downgraded": "{effect} 已禁用：{reason}"
   }
 }

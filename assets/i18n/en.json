@@ -21,7 +21,12 @@
   },
   "freshness": {
     "fresh": "Fresh",
-    "stale": "Stale"
+    "stale": "Stale",
+    "expired": "Expired",
+    "demo": "Demo data",
+    "updated_minutes": "Updated {n} min ago",
+    "updated_hours": "Updated {n} h ago",
+    "updated_days": "Updated {n} d ago"
   },
   "hover": {
     "keywords": "Keywords"
@@ -52,7 +57,9 @@
   "menu": {
     "more": "More",
     "language": "Language",
-    "click_through": "Float click-through"
+    "click_through": "Float click-through",
+    "refresh": "Refresh now",
+    "exit": "Quit Pinfall"
   },
   "float": {
     "title": "Pinfall float",
@@ -63,15 +70,25 @@
   "status": {
     "tray_unavailable": "System tray unavailable: {detail}",
     "cjk_font_missing": "No CJK font found; switched to English UI",
-    "settings_save_failed": "Failed to save settings: {detail}",
+    "settings_unsaved": "Settings could not be saved: {detail}",
     "settings_load_failed": "Settings could not be read; defaults restored: {detail}",
     "live_loading": "Collecting live news…",
-    "live_loading_hint": "The first launch needs network access. The map opens automatically; demo data is never shown.",
+    "live_phase": "Step: collecting public sources → building the heat snapshot",
+    "live_elapsed": "{n}s elapsed",
+    "live_cancel": "Cancel",
+    "live_timeout": "Collection exceeded 45s; this update was aborted",
+    "live_interrupted": "The collector exited unexpectedly",
     "live_failed_title": "Live news is unavailable",
     "live_failed": "Collection failed: {detail}",
-    "live_stale": "Live update failed; showing the last successful data: {detail}",
     "live_retry": "Retry",
     "live_exit": "Exit",
+    "live_demo": "Look at demo data instead",
+    "first_run_note": "Local only · no account · no LLM: news is collected and computed on this machine.",
+    "tray_hint": "Pinfall keeps running in the tray. To quit, use the tray menu or \"Quit Pinfall\" here.",
+    "refresh_failed": "Update failed: {detail}",
+    "refresh_running": "Updating… {n}s elapsed",
+    "refresh_cancelled": "This update was cancelled",
+    "refresh_too_soon": "Updated recently; you can refresh manually in {n} min",
     "effect_downgraded": "{effect} disabled: {reason}"
   }
 }
