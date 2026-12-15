@@ -12,6 +12,10 @@ use eframe::egui::{
 };
 use pinfall_export::ExportFormat;
 use pinfall_platform::{DesktopCapabilities, Tray, TrayCommand, TrayLabels, WindowEffects};
+use pinfall_render::{
+    BaseLayer, Camera, CameraController, DotPitch, HeatScene, PickConfig, PickHit, PickTarget,
+    Rgba8, SceneFrame, Theme, Viewport, pick_with_config, sample_step,
+};
 use pinfall_store::WindowDiff;
 use pinfall_types::{
     Granularity, HeatCell, HeatField, HeatFieldSource, PlaceId, Window, WindowCoverage,
@@ -20,10 +24,9 @@ use pinfall_types::{
 use crate::error::AppError;
 use crate::grid_asset::{self, LoadedGrid};
 use crate::i18n::{I18n, Labels, Language, fill};
-use crate::scene::{self, AnimatedField, Dot};
+use crate::map_gpu::MapSurface;
 use crate::settings::{LanguageSetting, Settings};
 use crate::source::{DemoSource, FileSource, LibrarySource, StoreSource};
-use crate::theme::Theme;
 use crate::windows::{Playback, WindowSet};
 
 const OUTER_MARGIN: i8 = 24;
@@ -38,6 +41,69 @@ const FLOAT_SIZE: [f32; 2] = [280.0, 168.0];
 /// 对比每组最多取回的地点条数：叠加标记只需要窗口内最显著的少数几个，
 /// 摘要计数则要尽量完整，因此取值远大于历史面板的 10。
 const DIFF_TOP_K: usize = 1024;
+
+/// 地图长宽比（360° × 180°）。
+const MAP_ASPECT: f32 = 2.0;
+
+/// 主题令牌 → egui 颜色；渲染层只给 sRGB 字节，不在 `pinfall-render` 引入 egui。
+fn color(value: Rgba8) -> Color32 {
+    Color32::from_rgba_unmultiplied(value.r, value.g, value.b, value.a)
+}
+
+fn legend_font(theme: &Theme) -> egui::FontId {
+    egui::FontId::proportional(theme.typography.legend_size_px)
+}
+
+fn caption_font(theme: &Theme) -> egui::FontId {
+    egui::FontId::proportional(theme.typography.caption_size_px)
+}
+
+fn title_font(theme: &Theme) -> egui::FontId {
+    egui::FontId::proportional(theme.typography.title_size_px)
+}
+
+/// 在给定面板内按 2:1 居中拟合地图矩形。
+fn map_rect(panel: egui::Rect, margin: f32) -> egui::Rect {
+    let available = egui::Rect::from_min_max(
+        panel.min + vec2(margin, margin),
+        panel.max - vec2(margin, margin),
+    );
+    if available.width() <= 0.0 || available.height() <= 0.0 {
+        return available;
+    }
+    let mut width = available.width();
+    let mut height = width / MAP_ASPECT;
+    if height > available.height() {
+        height = available.height();
+        width = height * MAP_ASPECT;
+    }
+    egui::Rect::from_center_size(available.center(), vec2(width, height))
+}
+
+/// 经纬度 → 面板坐标（无相机；浮窗缩略图与静态叠层使用）。
+fn flat_project(lat: f32, lon: f32, rect: egui::Rect) -> Pos2 {
+    pos2(
+        rect.min.x + (lon + 180.0) / 360.0 * rect.width(),
+        rect.min.y + (90.0 - lat) / 180.0 * rect.height(),
+    )
+}
+
+/// 经纬度 → 面板坐标（相机投影，物理像素除以 dpr 后贴回面板矩形）。
+fn camera_project(camera: &Camera, map_rect: egui::Rect, dpr: f32, lat: f32, lon: f32) -> Pos2 {
+    let screen = camera.latlon_to_screen(lat, lon);
+    pos2(
+        map_rect.min.x + screen[0] / dpr,
+        map_rect.min.y + screen[1] / dpr,
+    )
+}
+
+/// 面板逻辑点 → 地图纹理物理像素。
+fn to_texture_px(map_rect: egui::Rect, dpr: f32, point: Pos2) -> [f32; 2] {
+    [
+        (point.x - map_rect.min.x) * dpr,
+        (point.y - map_rect.min.y) * dpr,
+    ]
+}
 
 /// 启动选项。
 #[derive(Default)]
@@ -594,13 +660,10 @@ struct HistoryLoad {
     receiver: mpsc::Receiver<History>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct SceneKey {
-    rect: [u32; 4],
-    ppp: u32,
-    field: u64,
-    anim: u64,
-    level: u16,
+/// 拾取结果与对应地点；陆格没有地点标识，不参与选中。
+struct HoverHit {
+    hit: PickHit,
+    place: PlaceId,
 }
 
 /// 应用状态。
@@ -618,9 +681,20 @@ pub struct PinfallApp {
     /// 当前窗口的采集覆盖摘要；`None` 表示未知，绝不当成完整。
     coverage: Option<WindowCoverage>,
     field_generation: u64,
-    anim: AnimatedField,
-    anim_epoch: u64,
-    anim_was_active: bool,
+    /// 渲染时钟：动效时间轴都是相对这个起点的毫秒数。
+    clock: Instant,
+    /// 上一帧时间，用于推进相机惯性。
+    last_frame: Instant,
+    heat_scene: Option<HeatScene>,
+    /// 构建 `heat_scene` 时的字段版本与地图档位；两者不变就不重建。
+    scene_generation: u64,
+    scene_level: u16,
+    /// 换窗时保留上一窗口，供升温插值与迁移配对。
+    prev_field: Option<HeatField>,
+    /// 上一帧的基础陆地点；键一致时不再重扫全图。
+    base_layer: Option<BaseLayer>,
+    camera: CameraController,
+    surface: MapSurface,
     playback: Playback,
     selected: Option<PlaceId>,
     history: Option<History>,
@@ -656,9 +730,6 @@ pub struct PinfallApp {
     live_db: Option<PathBuf>,
     /// 实时构建失败且没有可用的上次真实数据时的显式错误。
     live_error: Option<String>,
-    scene: Arc<Vec<Dot>>,
-    scene_key: Option<SceneKey>,
-    scene_revision: u64,
     fitted_to_screen: bool,
 }
 
@@ -699,7 +770,7 @@ impl PinfallApp {
 
         apply_style(&cc.egui_ctx, &prepared.theme);
         let render_state = cc.wgpu_render_state.as_ref().ok_or(AppError::NoWgpu)?;
-        crate::map_gpu::MapGpu::install(render_state, prepared.theme.map.glow_intensity);
+        let surface = MapSurface::new(render_state, prepared.theme.clone())?;
 
         let labels = i18n.labels();
         let tray_labels = build_tray_labels(labels);
@@ -708,7 +779,7 @@ impl PinfallApp {
         let tray = match Tray::new(
             &tray_labels,
             WindowEffects::default(),
-            prepared.theme.palette.accent.to_array(),
+            color(prepared.theme.palette.accent).to_array(),
             wake,
         ) {
             Ok(tray) => Some(tray),
@@ -722,7 +793,9 @@ impl PinfallApp {
         };
 
         let now = Instant::now();
-        let anim = AnimatedField::between(None, &prepared.field, &prepared.theme.motion, now);
+        let camera = CameraController::new(Camera::new(
+            Viewport::new(1.0, 1.0, 1.0).expect("占位视口合法"),
+        ));
         let float_position = prepared.settings.float_position.map(|[x, y]| pos2(x, y));
         Ok(Self {
             theme: prepared.theme,
@@ -736,9 +809,15 @@ impl PinfallApp {
             field: prepared.field,
             coverage: prepared.coverage,
             field_generation: 1,
-            anim,
-            anim_epoch: 0,
-            anim_was_active: false,
+            clock: now,
+            last_frame: now,
+            heat_scene: None,
+            scene_generation: 0,
+            scene_level: 0,
+            prev_field: None,
+            base_layer: None,
+            camera,
+            surface,
             playback: Playback::new(),
             selected: None,
             history: None,
@@ -765,15 +844,23 @@ impl PinfallApp {
             live_db: live_boot.as_ref().map(|boot| boot.db.clone()),
             live_loading: live_boot,
             live_error: None,
-            scene: Arc::new(Vec::new()),
-            scene_key: None,
-            scene_revision: 1,
             fitted_to_screen: false,
         })
     }
 
     fn labels(&self) -> &Labels {
         self.i18n.labels()
+    }
+
+    /// 渲染时钟毫秒数：所有动效时间都相对应用启动计时。
+    fn now_ms(&self) -> f64 {
+        self.clock.elapsed().as_secs_f64() * 1000.0
+    }
+
+    fn anim_is_active(&self) -> bool {
+        self.heat_scene
+            .as_ref()
+            .is_some_and(|scene| scene.is_active(self.now_ms()))
     }
 
     fn tray_labels(&self) -> TrayLabels {
@@ -787,9 +874,13 @@ impl PinfallApp {
         self.poll_history_load();
         self.poll_diff_load();
         self.poll_export_load();
-        let animating = self.anim.is_active(now);
-        advance_animation_epoch(&mut self.anim_epoch, &mut self.anim_was_active, animating);
+        let animating = self.anim_is_active();
         if animating {
+            ctx.request_repaint();
+        }
+        let dt = now.saturating_duration_since(self.last_frame).as_secs_f32();
+        self.last_frame = now;
+        if self.camera.tick(dt).unwrap_or(false) {
             ctx.request_repaint();
         }
         if self.field_load.is_none() && self.playback.playing() {
@@ -865,7 +956,6 @@ impl PinfallApp {
 
     /// 用真实数据替换占位状态，并清掉所有依赖旧数据的在途操作与选中项。
     fn adopt(&mut self, prepared: Prepared) {
-        let now = Instant::now();
         self.source = prepared.source;
         self.library = prepared.library;
         self.windows = prepared.windows;
@@ -880,10 +970,10 @@ impl PinfallApp {
         self.diff = DiffState::default();
         self.export_load = None;
         self.playback = Playback::new();
-        self.anim = AnimatedField::between(None, &self.field, &self.theme.motion, now);
+        self.prev_field = None;
+        self.heat_scene = None;
+        self.scene_generation = 0;
         self.field_generation = self.field_generation.saturating_add(1);
-        self.scene_key = None;
-        self.scene_revision = self.scene_revision.saturating_add(1);
         self.live_error = None;
     }
 
@@ -904,7 +994,7 @@ impl PinfallApp {
         let mut retry = false;
         let mut exit = false;
         CentralPanel::default()
-            .frame(Frame::new().fill(self.theme.palette.canvas))
+            .frame(Frame::new().fill(color(self.theme.palette.canvas)))
             .show(ui, |ui| {
                 ui.centered_and_justified(|ui| {
                     ui.vertical_centered(|ui| {
@@ -1219,14 +1309,10 @@ impl PinfallApp {
 
     fn replace_field(&mut self, field: HeatField) {
         let previous = std::mem::replace(&mut self.field, field);
-        self.anim = AnimatedField::between(
-            Some(&previous),
-            &self.field,
-            &self.theme.motion,
-            Instant::now(),
-        );
+        self.prev_field = Some(previous);
+        self.heat_scene = None;
+        self.scene_generation = 0;
         self.field_generation = self.field_generation.wrapping_add(1);
-        self.scene_key = None;
         if self
             .selected
             .as_ref()
@@ -1406,27 +1492,60 @@ impl PinfallApp {
         }
     }
 
-    fn ensure_scene(&mut self, rect: egui::Rect, ppp: f32, now: Instant) {
-        let level = self.grid.asset.level_for_width(rect.width() * ppp);
-        let key = SceneKey {
-            rect: [
-                rect.min.x.to_bits(),
-                rect.min.y.to_bits(),
-                rect.max.x.to_bits(),
-                rect.max.y.to_bits(),
-            ],
-            ppp: ppp.to_bits(),
-            field: self.field_generation,
-            anim: self.anim_epoch,
-            level: level.cell_deg_milli,
-        };
-        if self.scene_key == Some(key) {
+    /// 重建热度场景：只在字段版本或地图档位变化时做一次。
+    ///
+    /// 基础陆地点不在这里产生，交给 [`SceneFrame::build_with_base`] 按
+    /// `(签名, 档位, 步长)` 复用；本方法只负责热点与动画配对。
+    fn ensure_scene(&mut self, now_ms: f64) {
+        let level = self.grid.map.cell_deg_milli();
+        if self.heat_scene.is_some()
+            && self.scene_generation == self.field_generation
+            && self.scene_level == level
+        {
             return;
         }
-        let dots = scene::build_scene(level, rect, ppp, &self.theme, &self.anim, now);
-        self.scene = Arc::new(dots);
-        self.scene_revision = self.scene_revision.wrapping_add(1);
-        self.scene_key = Some(key);
+        // 场景只认能锚到陆地的热点：真实数据里个别岛国小于单格，锚不到时
+        // 若整帧报错会让整张地图变空，这里先按渲染层同样的 4 格容差筛掉。
+        let previous = self.prev_field.take().map(|field| self.anchored(&field));
+        let current = self.anchored(&self.field);
+        match HeatScene::new(
+            &self.grid.map,
+            previous.as_ref(),
+            &current,
+            self.theme.motion,
+            now_ms,
+        ) {
+            Ok(scene) => {
+                self.heat_scene = Some(scene);
+            }
+            Err(error) => {
+                // 其余错误（字段非法、档位不符）仍然显式提示，不静默。
+                self.heat_scene = None;
+                let detail = error.to_string();
+                if self.notice.as_deref() != Some(detail.as_str()) {
+                    self.notice = Some(detail);
+                }
+            }
+        }
+        self.scene_generation = self.field_generation;
+        self.scene_level = level;
+    }
+
+    /// 只保留能锚到陆地点阵的热点；容差与 `pinfall-render` 的锚定一致（4 格）。
+    fn anchored(&self, field: &HeatField) -> HeatField {
+        const NEAREST_LAND_RING: u16 = 4;
+        let mut anchored = field.clone();
+        anchored.cells.retain(|cell| {
+            self.grid
+                .map
+                .nearest_land_dot(cell.lat, cell.lon, NEAREST_LAND_RING)
+                .is_some()
+        });
+        let dropped = field.cells.len() - anchored.cells.len();
+        if dropped > 0 {
+            tracing::warn!(dropped, "部分热点锚不到网格陆地，已在场景中省略");
+        }
+        anchored
     }
 
     // ------------------------------------------------------------------
@@ -1465,12 +1584,12 @@ impl PinfallApp {
                 |ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
                     ui.painter()
-                        .circle_filled(rect.center(), 4.0, theme.palette.accent);
+                        .circle_filled(rect.center(), 4.0, color(theme.palette.accent));
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(&labels.app.title)
-                            .font(theme.typography.title())
-                            .color(theme.palette.text_primary),
+                            .font(title_font(theme))
+                            .color(color(theme.palette.text_primary)),
                     );
                 },
             );
@@ -1500,8 +1619,8 @@ impl PinfallApp {
                             ui.add_space(10.0);
                             ui.label(
                                 RichText::new(format_window(labels, window))
-                                    .font(theme.typography.caption())
-                                    .color(theme.palette.text_secondary),
+                                    .font(caption_font(theme))
+                                    .color(color(theme.palette.text_secondary)),
                             );
                         }
                     });
@@ -1535,8 +1654,8 @@ impl PinfallApp {
         let mut menu_action = None;
         ui.menu_button(
             RichText::new("⋯")
-                .font(theme.typography.caption())
-                .color(theme.palette.text_secondary),
+                .font(caption_font(theme))
+                .color(color(theme.palette.text_secondary)),
             |ui| {
                 ui.set_min_width(180.0);
                 ui.menu_button(&labels.menu.language, |ui| {
@@ -1628,8 +1747,8 @@ impl PinfallApp {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(notice)
-                    .font(theme.typography.caption())
-                    .color(theme.palette.text_muted),
+                    .font(caption_font(theme))
+                    .color(color(theme.palette.text_muted)),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_button(ui, "×", &labels.inspector.close, theme, false, true).clicked() {
@@ -1661,8 +1780,8 @@ impl PinfallApp {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(text)
-                    .font(theme.typography.caption())
-                    .color(theme.palette.text_secondary),
+                    .font(caption_font(theme))
+                    .color(color(theme.palette.text_secondary)),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_button(ui, "×", &labels.inspector.close, theme, false, true).clicked() {
@@ -1675,49 +1794,124 @@ impl PinfallApp {
 
     fn map_panel(&mut self, ui: &mut Ui) -> Option<Action> {
         let theme = self.theme.clone();
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let painter = ui.painter_at(rect);
-        let corner = CornerRadius::same(theme.map.panel_radius_px);
-        painter.rect_filled(rect, corner, theme.palette.panel);
+        let corner = CornerRadius::same(theme.map.panel_radius_px as u8);
+        painter.rect_filled(rect, corner, color(theme.palette.panel));
         painter.rect_stroke(
             rect,
             corner,
-            Stroke::new(1.0, theme.palette.panel_border),
+            Stroke::new(1.0, color(theme.palette.panel_border)),
             StrokeKind::Inside,
         );
 
-        let inner = rect.shrink(f32::from(theme.map.panel_padding_px) + 8.0);
-        let map = scene::map_rect(inner, 8.0);
-        let now = Instant::now();
-        self.ensure_scene(map, ui.ctx().pixels_per_point(), now);
-        ui.painter().add(crate::map_gpu::paint_callback(
-            map,
-            Arc::clone(&self.scene),
-            self.scene_revision,
-        ));
+        let inner = rect.shrink(theme.map.panel_padding_px + 8.0);
+        let map = map_rect(inner, 8.0);
+        let dpr = ui.ctx().pixels_per_point();
+        let now_ms = self.now_ms();
+        let target_px = [
+            (map.width() * dpr).round().max(1.0) as u32,
+            (map.height() * dpr).round().max(1.0) as u32,
+        ];
+
+        // 相机视口与离屏纹理同尺寸，保证世界坐标铺满 map 矩形。
+        let viewport = Viewport::new(target_px[0] as f32, target_px[1] as f32, dpr)
+            .expect("目标尺寸已保证为正");
+        if self.camera.camera().viewport() != viewport {
+            self.camera.set_viewport(viewport);
+        }
+
+        self.grid
+            .map
+            .select_level(target_px[0] as f32)
+            .expect("目标宽度已保证为正");
+        self.ensure_scene(now_ms);
 
         let labels = self.i18n.labels();
         let pointer = ui.ctx().pointer_latest_pos();
-        let hit = pointer
-            .filter(|point| map.contains(*point))
-            .and_then(|point| scene::pick(&self.field, map, point, 14.0));
-        let hovered_place = hit.map(|cell| cell.place.clone());
+        let pointer_px = pointer.map(|point| to_texture_px(map, dpr, point));
+        let mut click_action = None;
 
-        let mut action = None;
-        if response.clicked()
-            && let Some(point) = pointer.filter(|point| map.contains(*point))
+        // 滚轮缩放锚定指针；按下/拖拽/抬起交给控制器，点击与双击由它判定。
+        if response.hovered()
+            && let Some(px) = pointer_px
         {
-            let place = scene::pick(&self.field, map, point, 14.0).map(|cell| cell.place.clone());
-            action = Some(Action::Select(place));
+            let scroll = ui.ctx().input(|input| input.smooth_scroll_delta.y);
+            if scroll != 0.0 {
+                let _ = self.camera.on_wheel(px, scroll);
+            }
+        }
+        let event_time = ui.ctx().input(|input| input.time) * 1_000.0;
+        let pressed = ui.ctx().input(|input| input.pointer.any_pressed());
+        let released = ui.ctx().input(|input| input.pointer.any_released());
+        if pressed
+            && response.hovered()
+            && let Some(px) = pointer_px
+        {
+            let _ = self.camera.on_pointer_down(px, event_time);
+        }
+        if response.dragged()
+            && let Some(px) = pointer_px
+        {
+            let _ = self.camera.on_pointer_move(px, event_time);
+        }
+        if released
+            && let Some(px) = pointer_px
+            && let Ok(Some(event)) = self.camera.on_pointer_up(px, event_time)
+        {
+            match event {
+                pinfall_render::ControlEvent::Click { screen } => {
+                    let place = self.pick_at(screen, now_ms).map(|hit| hit.place);
+                    click_action = Some(Action::Select(place));
+                }
+                pinfall_render::ControlEvent::DoubleClick => {
+                    ui.ctx().request_repaint();
+                }
+            }
         }
 
-        if let Some(cell) = hit {
-            let center = scene::project(cell.lat, cell.lon, map);
-            painter.circle_stroke(center, 6.0, Stroke::new(1.0, theme.palette.accent));
+        let hit = pointer
+            .filter(|point| map.contains(*point))
+            .and_then(|point| self.pick_at(to_texture_px(map, dpr, point), now_ms));
+        let hovered_place = hit.as_ref().map(|hit| hit.place.clone());
+        let hover = hit
+            .as_ref()
+            .map(|hit| hit.hit.hover(&self.theme, self.camera.camera()));
+
+        let frame = SceneFrame::build_with_base(
+            &self.grid.map,
+            self.heat_scene.as_ref(),
+            self.camera.camera(),
+            &self.theme,
+            now_ms,
+            hover,
+            self.theme.palette.accent,
+            self.base_layer.as_ref(),
+        );
+        match frame {
+            Ok(frame) => {
+                self.base_layer = Some(frame.base.clone());
+                match self.surface.render(&frame, self.camera.camera(), target_px) {
+                    Ok(texture) => {
+                        painter.image(
+                            texture,
+                            map,
+                            egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    }
+                    Err(error) => {
+                        self.notice = Some(error.to_string());
+                    }
+                }
+            }
+            Err(error) => {
+                self.notice = Some(error.to_string());
+            }
         }
 
         // 对比标记压在点阵之上、图例与统计之下：既看得见，又不遮挡读数。
-        self.paint_compare_overlay(&painter, map);
+        self.paint_compare_overlay(&painter, map, dpr);
         self.paint_legend(&painter, inner, labels);
         let stats_top = self.paint_stats(&painter, inner, labels);
         self.paint_map_notes(&painter, inner, labels, stats_top);
@@ -1727,8 +1921,8 @@ impl PinfallApp {
                 map.center(),
                 Align2::CENTER_CENTER,
                 &labels.stats.empty_window,
-                theme.typography.caption(),
-                theme.palette.text_muted,
+                caption_font(&theme),
+                color(theme.palette.text_muted),
             );
         }
 
@@ -1736,14 +1930,36 @@ impl PinfallApp {
             self.draw_hover_card(ui, map, point, &place, labels);
         }
 
-        action
+        click_action
+    }
+
+    /// 拾取：热点优先，其次陆格；热点直接给出地点标识。
+    fn pick_at(&self, screen_px: [f32; 2], now_ms: f64) -> Option<HoverHit> {
+        let hit = pick_with_config(
+            &self.grid.map,
+            self.heat_scene.as_ref(),
+            self.camera.camera(),
+            screen_px,
+            now_ms,
+            &self.theme,
+            PickConfig::default(),
+        )?;
+        let place = match &hit.target {
+            PickTarget::Hotspot { index } => self
+                .heat_scene
+                .as_ref()
+                .and_then(|scene| scene.hotspot(*index))
+                .map(|hotspot| hotspot.place.clone()),
+            PickTarget::Cell { .. } => None,
+        }?;
+        Some(HoverHit { hit, place })
     }
 
     /// 对比模式的叠加标记：新增画空心圆 + 十字，升温画上三角，降温画下三角。
     ///
     /// 只画当前热度场里存在的地点；消失的地点不在当前窗口，仅由摘要计数表达。
     /// 标记刻意画得很小，避免压住悬停卡与图例，也不进入 GPU 点阵管线。
-    fn paint_compare_overlay(&self, painter: &egui::Painter, map: egui::Rect) {
+    fn paint_compare_overlay(&self, painter: &egui::Painter, map: egui::Rect, dpr: f32) {
         if !self.diff.mode {
             return;
         }
@@ -1759,8 +1975,8 @@ impl PinfallApp {
             let Some(cell) = self.field.cell(&delta.place) else {
                 continue;
             };
-            let center = scene::project(cell.lat, cell.lon, map);
-            let stroke = Stroke::new(1.0, palette.accent);
+            let center = camera_project(self.camera.camera(), map, dpr, cell.lat, cell.lon);
+            let stroke = Stroke::new(1.0, color(palette.accent));
             painter.circle_stroke(center, 4.5, stroke);
             painter.line_segment(
                 [
@@ -1778,14 +1994,14 @@ impl PinfallApp {
             );
         }
         for (deltas, upward, color) in [
-            (&diff.heated, true, palette.heat_high),
-            (&diff.cooled, false, palette.dot_low),
+            (&diff.heated, true, color(palette.heat_high)),
+            (&diff.cooled, false, color(palette.dot_low)),
         ] {
             for delta in deltas {
                 let Some(cell) = self.field.cell(&delta.place) else {
                     continue;
                 };
-                let center = scene::project(cell.lat, cell.lon, map);
+                let center = camera_project(self.camera.camera(), map, dpr, cell.lat, cell.lon);
                 let points = if upward {
                     vec![
                         pos2(center.x, center.y - 3.5),
@@ -1804,6 +2020,38 @@ impl PinfallApp {
         }
     }
 
+    /// 浮窗缩略图：抽稀底图 + 热点圆点；不走相机，固定贴合矩形。
+    fn paint_thumbnail(&self, painter: &egui::Painter, map: egui::Rect, dpr: f32, theme: &Theme) {
+        let level = self.grid.map.level();
+        let step = DotPitch::new(theme.map.dot_size_px, theme.map.dot_gap_px)
+            .ok()
+            .and_then(|pitch| {
+                sample_step(level, 1.0, [map.width() * dpr, map.height() * dpr], pitch).ok()
+            })
+            .map_or(1, |sample| sample.stride.max(1));
+        let radius = (theme.map.min_dot_size_px / 2.0).max(0.6);
+        let idle = color(theme.palette.dot_idle);
+        for dot in self.grid.map.dots() {
+            if u32::from(dot.x) % u32::from(step) == 0 && u32::from(dot.y) % u32::from(step) == 0 {
+                painter.circle_filled(
+                    flat_project(90.0 - dot.center[1], dot.center[0] - 180.0, map),
+                    radius,
+                    idle,
+                );
+            }
+        }
+        for cell in &self.field.cells {
+            if cell.heat <= 0.0 {
+                continue;
+            }
+            painter.circle_filled(
+                flat_project(cell.lat, cell.lon, map),
+                1.2 + cell.heat,
+                color(theme.hotspot_color(cell.heat)),
+            );
+        }
+    }
+
     fn paint_legend(&self, painter: &egui::Painter, inner: egui::Rect, labels: &Labels) {
         let theme = &self.theme;
         let items = [
@@ -1812,34 +2060,37 @@ impl PinfallApp {
             (labels.legend.stable.as_str(), 0.5),
             (labels.legend.hot.as_str(), 0.9),
         ];
-        let font = theme.typography.legend();
+        let font = legend_font(theme);
         let y = inner.bottom() - 4.0;
         // 先排好整行再垫一层底色：图例直接压在南极洲点阵上会难以辨认。
         let mut x = inner.left() + 4.0;
         let mut entries = Vec::with_capacity(items.len());
         for (text, heat) in items {
-            let galley =
-                painter.layout_no_wrap(text.to_owned(), font.clone(), theme.palette.text_muted);
+            let galley = painter.layout_no_wrap(
+                text.to_owned(),
+                font.clone(),
+                color(theme.palette.text_muted),
+            );
             entries.push((x, heat, galley.clone()));
             x += 12.0 + galley.size().x + 18.0;
         }
         let scrim = egui::Rect::from_min_max(pos2(inner.left(), y - 16.0), pos2(x - 14.0, y + 6.0));
-        let canvas = theme.palette.canvas;
+        let canvas = color(theme.palette.canvas);
         painter.rect_filled(
             scrim,
-            f32::from(theme.map.panel_radius_px) / 3.0,
+            theme.map.panel_radius_px / 3.0,
             Color32::from_rgba_unmultiplied(canvas.r(), canvas.g(), canvas.b(), 210),
         );
         for (x, heat, galley) in entries {
             painter.circle_filled(
                 pos2(x + 3.0, y - 4.0),
                 3.0,
-                scene::heat_color(heat, &theme.palette),
+                color(theme.hotspot_color(heat)),
             );
             painter.galley(
                 pos2(x + 12.0, y - 12.0),
                 galley.clone(),
-                theme.palette.text_muted,
+                color(theme.palette.text_muted),
             );
         }
     }
@@ -1847,13 +2098,13 @@ impl PinfallApp {
     /// 右下角只保留数据覆盖摘要一行。
     fn paint_stats(&self, painter: &egui::Painter, inner: egui::Rect, labels: &Labels) -> f32 {
         let theme = &self.theme;
-        let color = theme.palette.text_muted;
+        let text_color = color(theme.palette.text_muted);
         // 窄窗下按比例收窄排版宽度：换行总比画到面板外更容易读。
         let wrap = (inner.width() * 0.55).max(140.0);
         let galley = painter.layout(
             coverage_text(labels, self.coverage.as_ref()),
-            theme.typography.caption(),
-            color,
+            caption_font(theme),
+            text_color,
             wrap,
         );
         let height = galley.size().y;
@@ -1868,13 +2119,17 @@ impl PinfallApp {
             ),
             pos2(anchor.x + 2.0, anchor.y + 4.0),
         );
-        let canvas = theme.palette.canvas;
+        let canvas = color(theme.palette.canvas);
         painter.rect_filled(
             scrim,
-            f32::from(theme.map.panel_radius_px) / 3.0,
+            theme.map.panel_radius_px / 3.0,
             Color32::from_rgba_unmultiplied(canvas.r(), canvas.g(), canvas.b(), 210),
         );
-        painter.galley(pos2(anchor.x - width, anchor.y - height), galley, color);
+        painter.galley(
+            pos2(anchor.x - width, anchor.y - height),
+            galley,
+            text_color,
+        );
         scrim.top()
     }
 
@@ -1892,16 +2147,16 @@ impl PinfallApp {
                 pos2(inner.left() + 4.0, y),
                 Align2::LEFT_TOP,
                 &labels.stats.demo_notice,
-                theme.typography.legend(),
-                theme.palette.text_muted,
+                legend_font(theme),
+                color(theme.palette.text_muted),
             );
         } else if let Some(origin) = &self.origin {
             painter.text(
                 pos2(inner.left() + 4.0, y),
                 Align2::LEFT_TOP,
                 as_of_text(labels, self.field.generated_at, origin),
-                theme.typography.legend(),
-                theme.palette.text_muted,
+                legend_font(theme),
+                color(theme.palette.text_muted),
             );
         }
 
@@ -1909,8 +2164,8 @@ impl PinfallApp {
         // 底图只表达国家轮廓，热点位置来自锚点坐标，不从底图量化。
         let note = note_galley(
             painter,
-            &theme.typography.legend(),
-            theme.palette.text_muted,
+            &legend_font(theme),
+            color(theme.palette.text_muted),
             labels,
             (inner.width() * 0.66).max(160.0),
         );
@@ -1923,16 +2178,16 @@ impl PinfallApp {
                 note_y + note.size().y + 2.0,
             ),
         );
-        let canvas = theme.palette.canvas;
+        let canvas = color(theme.palette.canvas);
         painter.rect_filled(
             note_scrim,
-            f32::from(theme.map.panel_radius_px) / 3.0,
+            theme.map.panel_radius_px / 3.0,
             Color32::from_rgba_unmultiplied(canvas.r(), canvas.g(), canvas.b(), 210),
         );
         painter.galley(
             pos2(inner.left() + 4.0, note_y),
             note,
-            theme.palette.text_muted,
+            color(theme.palette.text_muted),
         );
     }
 
@@ -1964,52 +2219,52 @@ impl PinfallApp {
             .fixed_pos(pos2(x, y))
             .show(ui.ctx(), |ui| {
                 Frame::new()
-                    .fill(theme.palette.panel)
-                    .stroke(Stroke::new(1.0, theme.palette.panel_border))
+                    .fill(color(theme.palette.panel))
+                    .stroke(Stroke::new(1.0, color(theme.palette.panel_border)))
                     .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         ui.set_max_width(width);
                         ui.label(
                             RichText::new(primary_name(cell, language))
-                                .font(theme.typography.title())
-                                .color(theme.palette.text_primary),
+                                .font(title_font(theme))
+                                .color(color(theme.palette.text_primary)),
                         );
                         let secondary = secondary_name(cell, language);
                         if !secondary.is_empty() {
                             ui.label(
                                 RichText::new(secondary)
-                                    .font(theme.typography.legend())
-                                    .color(theme.palette.text_muted),
+                                    .font(legend_font(theme))
+                                    .color(color(theme.palette.text_muted)),
                             );
                         }
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(labels.state(cell.state))
-                                    .font(theme.typography.caption())
-                                    .color(theme.palette.accent),
+                                    .font(caption_font(theme))
+                                    .color(color(theme.palette.accent)),
                             );
                             ui.label(
                                 RichText::new(labels.trend(cell.trend))
-                                    .font(theme.typography.caption())
-                                    .color(theme.palette.text_secondary),
+                                    .font(caption_font(theme))
+                                    .color(color(theme.palette.text_secondary)),
                             );
                             ui.label(
                                 RichText::new(fill(
                                     &labels.hover.heat,
                                     &[("percent", &percent(cell.heat))],
                                 ))
-                                .font(theme.typography.caption())
-                                .color(theme.palette.text_muted),
+                                .font(caption_font(theme))
+                                .color(color(theme.palette.text_muted)),
                             );
                         });
                         if !keywords.is_empty() {
                             ui.add_space(6.0);
                             ui.label(
                                 RichText::new(&labels.hover.keywords)
-                                    .font(theme.typography.legend())
-                                    .color(theme.palette.text_muted),
+                                    .font(legend_font(theme))
+                                    .color(color(theme.palette.text_muted)),
                             );
                             ui.horizontal_wrapped(|ui| {
                                 for term in keywords {
@@ -2033,15 +2288,15 @@ impl PinfallApp {
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new(primary_name(cell, language))
-                        .font(theme.typography.title())
-                        .color(theme.palette.text_primary),
+                        .font(title_font(theme))
+                        .color(color(theme.palette.text_primary)),
                 );
                 let secondary = secondary_name(cell, language);
                 if !secondary.is_empty() {
                     ui.label(
                         RichText::new(secondary)
-                            .font(theme.typography.legend())
-                            .color(theme.palette.text_muted),
+                            .font(legend_font(theme))
+                            .color(color(theme.palette.text_muted)),
                     );
                 }
             });
@@ -2056,13 +2311,13 @@ impl PinfallApp {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(labels.state(cell.state))
-                    .font(theme.typography.caption())
-                    .color(theme.palette.accent),
+                    .font(caption_font(theme))
+                    .color(color(theme.palette.accent)),
             );
             ui.label(
                 RichText::new(labels.trend(cell.trend))
-                    .font(theme.typography.caption())
-                    .color(theme.palette.text_secondary),
+                    .font(caption_font(theme))
+                    .color(color(theme.palette.text_secondary)),
             );
         });
         ui.add_space(4.0);
@@ -2071,8 +2326,8 @@ impl PinfallApp {
                 &labels.inspector.heat_value,
                 &[("percent", &percent(cell.heat))],
             ))
-            .font(theme.typography.caption())
-            .color(theme.palette.text_muted),
+            .font(caption_font(theme))
+            .color(color(theme.palette.text_muted)),
         );
         ui.label(
             RichText::new(fill(
@@ -2082,15 +2337,15 @@ impl PinfallApp {
                     ("docs", &cell.doc_count.to_string()),
                 ],
             ))
-            .font(theme.typography.caption())
-            .color(theme.palette.text_muted),
+            .font(caption_font(theme))
+            .color(color(theme.palette.text_muted)),
         );
         ui.add_space(16.0);
 
         ui.label(
             RichText::new(&labels.inspector.heat_curve)
-                .font(theme.typography.caption())
-                .color(theme.palette.text_secondary),
+                .font(caption_font(theme))
+                .color(color(theme.palette.text_secondary)),
         );
         ui.add_space(4.0);
         self.paint_history(ui, labels);
@@ -2098,16 +2353,16 @@ impl PinfallApp {
 
         ui.label(
             RichText::new(&labels.inspector.keywords)
-                .font(theme.typography.caption())
-                .color(theme.palette.text_secondary),
+                .font(caption_font(theme))
+                .color(color(theme.palette.text_secondary)),
         );
         ui.add_space(4.0);
         let terms = self.top_terms(cell, usize::MAX);
         if terms.is_empty() {
             ui.label(
                 RichText::new(&labels.inspector.no_keywords)
-                    .font(theme.typography.caption())
-                    .color(theme.palette.text_muted),
+                    .font(caption_font(theme))
+                    .color(color(theme.palette.text_muted)),
             );
         } else {
             let hidden = terms.len().saturating_sub(INSPECTOR_KEYWORDS);
@@ -2118,8 +2373,8 @@ impl PinfallApp {
                 if hidden > 0 {
                     ui.label(
                         RichText::new(fill(&labels.inspector.more, &[("n", &hidden.to_string())]))
-                            .font(theme.typography.legend())
-                            .color(theme.palette.text_muted),
+                            .font(legend_font(theme))
+                            .color(color(theme.palette.text_muted)),
                     );
                 }
             });
@@ -2137,7 +2392,7 @@ impl PinfallApp {
             let y = rect.top() + rect.height() * index as f32 / 2.0;
             painter.line_segment(
                 [pos2(rect.left(), y), pos2(rect.right(), y)],
-                Stroke::new(1.0, theme.palette.panel_border),
+                Stroke::new(1.0, color(theme.palette.panel_border)),
             );
         }
         let Some(history) = &self.history else {
@@ -2150,8 +2405,8 @@ impl PinfallApp {
                 rect.center(),
                 Align2::CENTER_CENTER,
                 text,
-                theme.typography.legend(),
-                theme.palette.text_muted,
+                legend_font(theme),
+                color(theme.palette.text_muted),
             );
             return;
         };
@@ -2176,28 +2431,28 @@ impl PinfallApp {
                     last_point = Some(point);
                     segment.push(point);
                 }
-                None => flush_segment(&painter, &mut segment, theme.palette.accent),
+                None => flush_segment(&painter, &mut segment, color(theme.palette.accent)),
             }
         }
-        flush_segment(&painter, &mut segment, theme.palette.accent);
+        flush_segment(&painter, &mut segment, color(theme.palette.accent));
         if let Some(point) = last_point {
-            painter.circle_filled(point, 2.0, theme.palette.accent);
+            painter.circle_filled(point, 2.0, color(theme.palette.accent));
         }
         if available == 0 {
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
                 &labels.stats.empty_window,
-                theme.typography.legend(),
-                theme.palette.text_muted,
+                legend_font(theme),
+                color(theme.palette.text_muted),
             );
         } else if available < 2 {
             painter.text(
                 pos2(rect.left(), rect.top()),
                 Align2::LEFT_TOP,
                 &labels.inspector.history_insufficient,
-                theme.typography.legend(),
-                theme.palette.text_muted,
+                legend_font(theme),
+                color(theme.palette.text_muted),
             );
         }
         let visible_errors: Vec<&HistoryError> = history
@@ -2209,7 +2464,7 @@ impl PinfallApp {
             let x = x_at(error.moment);
             painter.line_segment(
                 [pos2(x, rect.top() + 4.0), pos2(x, rect.bottom() - 4.0)],
-                Stroke::new(1.0, theme.palette.text_muted),
+                Stroke::new(1.0, color(theme.palette.text_muted)),
             );
         }
         if !visible_errors.is_empty() {
@@ -2221,8 +2476,8 @@ impl PinfallApp {
                     labels.inspector.history_unavailable,
                     visible_errors.len()
                 ),
-                theme.typography.legend(),
-                theme.palette.text_muted,
+                legend_font(theme),
+                color(theme.palette.text_muted),
             );
             let details = visible_errors
                 .iter()
@@ -2296,23 +2551,17 @@ impl PinfallApp {
             let root = ui.max_rect();
             let response = ui.allocate_rect(root, Sense::click_and_drag());
             let painter = ui.painter();
-            let corner = CornerRadius::same(theme.map.panel_radius_px);
-            painter.rect_filled(root, corner, theme.palette.panel);
+            let corner = CornerRadius::same(theme.map.panel_radius_px as u8);
+            painter.rect_filled(root, corner, color(theme.palette.panel));
             painter.rect_stroke(
                 root,
                 corner,
-                Stroke::new(1.0, theme.palette.panel_border),
+                Stroke::new(1.0, color(theme.palette.panel_border)),
                 StrokeKind::Inside,
             );
 
-            let map = scene::map_rect(root.shrink(12.0), 4.0);
-            let level = self
-                .grid
-                .asset
-                .level_for_width(map.width() * ui.ctx().pixels_per_point());
-            for (point, radius, color) in scene::thumbnail_points(level, map, &theme, &self.field) {
-                painter.circle_filled(point, radius, color);
-            }
+            let map = map_rect(root.shrink(12.0), 4.0);
+            self.paint_thumbnail(painter, map, ui.ctx().pixels_per_point(), &theme);
 
             let close_rect = egui::Rect::from_min_size(
                 pos2(root.right() - 26.0, root.top() + 6.0),
@@ -2324,15 +2573,15 @@ impl PinfallApp {
                 Sense::click(),
             );
             let close_color = if close_response.hovered() {
-                theme.palette.text_primary
+                color(theme.palette.text_primary)
             } else {
-                theme.palette.text_muted
+                color(theme.palette.text_muted)
             };
             painter.text(
                 close_rect.center(),
                 Align2::CENTER_CENTER,
                 "×",
-                theme.typography.caption(),
+                caption_font(&theme),
                 close_color,
             );
             if close_response.clicked() {
@@ -2385,7 +2634,7 @@ impl PinfallApp {
 
 impl eframe::App for PinfallApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        let [red, green, blue, _] = self.theme.palette.canvas.to_normalized_gamma_f32();
+        let [red, green, blue, _] = color(self.theme.palette.canvas).to_normalized_gamma_f32();
         [red, green, blue, 0.0]
     }
 
@@ -2468,8 +2717,8 @@ impl eframe::App for PinfallApp {
                 .show_separator_line(false)
                 .frame(
                     Frame::new()
-                        .fill(self.theme.palette.panel)
-                        .stroke(Stroke::new(1.0, self.theme.palette.panel_border))
+                        .fill(color(self.theme.palette.panel))
+                        .stroke(Stroke::new(1.0, color(self.theme.palette.panel_border)))
                         .inner_margin(Margin::same(18)),
                 )
                 .show(ui, |ui| {
@@ -2591,16 +2840,16 @@ fn clamp_to_monitor(requested: egui::Vec2, monitor: egui::Vec2) -> egui::Vec2 {
 
 fn apply_style(ctx: &egui::Context, theme: &Theme) {
     ctx.all_styles_mut(|style| {
-        style.visuals.window_fill = theme.palette.panel;
-        style.visuals.panel_fill = theme.palette.canvas;
-        style.visuals.extreme_bg_color = theme.palette.canvas;
-        style.visuals.override_text_color = Some(theme.palette.text_primary);
-        style.visuals.window_stroke = Stroke::new(1.0, theme.palette.panel_border);
-        style.visuals.hyperlink_color = theme.palette.accent;
-        style.visuals.selection.bg_fill = theme.palette.accent.gamma_multiply(0.3);
-        style.visuals.selection.stroke = Stroke::new(1.0, theme.palette.text_primary);
+        style.visuals.window_fill = color(theme.palette.panel);
+        style.visuals.panel_fill = color(theme.palette.canvas);
+        style.visuals.extreme_bg_color = color(theme.palette.canvas);
+        style.visuals.override_text_color = Some(color(theme.palette.text_primary));
+        style.visuals.window_stroke = Stroke::new(1.0, color(theme.palette.panel_border));
+        style.visuals.hyperlink_color = color(theme.palette.accent);
+        style.visuals.selection.bg_fill = color(theme.palette.accent).gamma_multiply(0.3);
+        style.visuals.selection.stroke = Stroke::new(1.0, color(theme.palette.text_primary));
         style.visuals.widgets.noninteractive.bg_stroke =
-            Stroke::new(1.0, theme.palette.panel_border);
+            Stroke::new(1.0, color(theme.palette.panel_border));
         style.spacing.item_spacing = vec2(8.0, 8.0);
         style.spacing.button_padding = vec2(10.0, 6.0);
     });
@@ -2608,10 +2857,12 @@ fn apply_style(ctx: &egui::Context, theme: &Theme) {
 
 /// 顶栏文本按钮；禁用态保留悬停提示（说明为什么不可用）但不接受点击。
 fn pill(ui: &mut Ui, text: &str, active: bool, theme: &Theme, enabled: bool) -> egui::Response {
-    let font = theme.typography.caption();
-    let galley =
-        ui.painter()
-            .layout_no_wrap(text.to_owned(), font.clone(), theme.palette.text_primary);
+    let font = caption_font(theme);
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font.clone(),
+        color(theme.palette.text_primary),
+    );
     let size = vec2(galley.size().x + 24.0, 24.0);
     let sense = if enabled {
         Sense::click()
@@ -2622,9 +2873,9 @@ fn pill(ui: &mut Ui, text: &str, active: bool, theme: &Theme, enabled: bool) -> 
     let fill = if !enabled {
         Color32::TRANSPARENT
     } else if active {
-        theme.palette.accent.gamma_multiply(0.18)
+        color(theme.palette.accent).gamma_multiply(0.18)
     } else if response.hovered() {
-        theme.palette.panel
+        color(theme.palette.panel)
     } else {
         Color32::TRANSPARENT
     };
@@ -2632,13 +2883,13 @@ fn pill(ui: &mut Ui, text: &str, active: bool, theme: &Theme, enabled: bool) -> 
         ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
     }
     let color = if !enabled {
-        theme.palette.text_muted.gamma_multiply(0.5)
+        color(theme.palette.text_muted).gamma_multiply(0.5)
     } else if active {
-        theme.palette.accent
+        color(theme.palette.accent)
     } else if response.hovered() {
-        theme.palette.text_primary
+        color(theme.palette.text_primary)
     } else {
-        theme.palette.text_secondary
+        color(theme.palette.text_secondary)
     };
     ui.painter()
         .text(rect.center(), Align2::CENTER_CENTER, text, font, color);
@@ -2663,9 +2914,9 @@ fn play_button(
     let fill = if !enabled {
         Color32::TRANSPARENT
     } else if playing {
-        theme.palette.accent.gamma_multiply(0.18)
+        color(theme.palette.accent).gamma_multiply(0.18)
     } else if response.hovered() {
-        theme.palette.panel
+        color(theme.palette.panel)
     } else {
         Color32::TRANSPARENT
     };
@@ -2673,13 +2924,13 @@ fn play_button(
         ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
     }
     let color = if !enabled {
-        theme.palette.text_muted.gamma_multiply(0.5)
+        color(theme.palette.text_muted).gamma_multiply(0.5)
     } else if playing {
-        theme.palette.accent
+        color(theme.palette.accent)
     } else if response.hovered() {
-        theme.palette.text_primary
+        color(theme.palette.text_primary)
     } else {
-        theme.palette.text_secondary
+        color(theme.palette.text_secondary)
     };
     let center = rect.center();
     if playing {
@@ -2713,10 +2964,12 @@ fn icon_button(
     active: bool,
     enabled: bool,
 ) -> egui::Response {
-    let font = theme.typography.caption();
-    let galley =
-        ui.painter()
-            .layout_no_wrap(glyph.to_owned(), font.clone(), theme.palette.text_primary);
+    let font = caption_font(theme);
+    let galley = ui.painter().layout_no_wrap(
+        glyph.to_owned(),
+        font.clone(),
+        color(theme.palette.text_primary),
+    );
     let size = vec2((galley.size().x + 16.0).max(28.0), 24.0);
     let sense = if enabled {
         Sense::click()
@@ -2727,9 +2980,9 @@ fn icon_button(
     let fill = if !enabled {
         Color32::TRANSPARENT
     } else if active {
-        theme.palette.accent.gamma_multiply(0.18)
+        color(theme.palette.accent).gamma_multiply(0.18)
     } else if response.hovered() {
-        theme.palette.panel
+        color(theme.palette.panel)
     } else {
         Color32::TRANSPARENT
     };
@@ -2737,13 +2990,13 @@ fn icon_button(
         ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
     }
     let color = if !enabled {
-        theme.palette.text_muted.gamma_multiply(0.5)
+        color(theme.palette.text_muted).gamma_multiply(0.5)
     } else if active {
-        theme.palette.accent
+        color(theme.palette.accent)
     } else if response.hovered() {
-        theme.palette.text_primary
+        color(theme.palette.text_primary)
     } else {
-        theme.palette.text_secondary
+        color(theme.palette.text_secondary)
     };
     ui.painter()
         .text(rect.center(), Align2::CENTER_CENTER, glyph, font, color);
@@ -2752,14 +3005,14 @@ fn icon_button(
 
 fn chip(ui: &mut Ui, text: &str, theme: &Theme) {
     Frame::new()
-        .fill(theme.palette.panel_border)
+        .fill(color(theme.palette.panel_border))
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::symmetric(8, 3))
         .show(ui, |ui| {
             ui.label(
                 RichText::new(text)
-                    .font(theme.typography.legend())
-                    .color(theme.palette.text_secondary),
+                    .font(legend_font(theme))
+                    .color(color(theme.palette.text_secondary)),
             );
         });
 }
@@ -2810,14 +3063,6 @@ fn flush_segment(painter: &egui::Painter, segment: &mut Vec<Pos2>, color: Color3
     } else if let Some(point) = segment.pop() {
         painter.circle_filled(point, 1.5, color);
     }
-}
-
-/// 活跃帧逐帧失效；active → inactive 边界再失效一次，确保最终采样进入缓存。
-fn advance_animation_epoch(epoch: &mut u64, was_active: &mut bool, active: bool) {
-    if active || *was_active {
-        *epoch = epoch.wrapping_add(1);
-    }
-    *was_active = active;
 }
 
 fn finish_navigation(playback: &mut Playback, now: Instant, succeeded: bool) {
@@ -3411,17 +3656,6 @@ mod tests {
     }
 
     #[test]
-    fn animation_epoch_invalidates_the_terminal_frame_once() {
-        let mut epoch = 7;
-        let mut was_active = false;
-        for (active, expected) in [(false, 7), (true, 8), (true, 9), (false, 10), (false, 10)] {
-            advance_animation_epoch(&mut epoch, &mut was_active, active);
-            assert_eq!(epoch, expected, "active={active}");
-        }
-        assert!(!was_active);
-    }
-
-    #[test]
     fn playback_pauses_and_clears_timer_after_navigation_failure() {
         let now = Instant::now();
         let mut playback = Playback::new();
@@ -3656,8 +3890,8 @@ mod tests {
                 |ui| {
                     let galley = note_galley(
                         ui.painter(),
-                        &theme.typography.legend(),
-                        theme.palette.text_muted,
+                        &legend_font(&theme),
+                        color(theme.palette.text_muted),
                         labels,
                         width,
                     );

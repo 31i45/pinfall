@@ -332,19 +332,22 @@ impl Theme {
     }
 
     /// heat → 点位颜色：青 → 低热过渡 → 主橙 → 提亮橙。
+    ///
+    /// 输入是原始热度，内部先做感知压缩（[`visual_heat`]）；图例、地图与导出共用
+    /// 这一条曲线，保证「图上更亮」和「图例位置」始终一致。
     pub fn hotspot_color(&self, heat: f32) -> Rgba8 {
-        let heat = heat.clamp(0.0, 1.0);
+        let heat = visual_heat(heat);
         let palette = &self.palette;
-        if heat <= 0.33 {
-            palette.dot_idle.lerp_srgb(palette.dot_low, heat / 0.33)
-        } else if heat <= 0.68 {
+        if heat <= 0.35 {
+            palette.dot_idle.lerp_srgb(palette.dot_low, heat / 0.35)
+        } else if heat <= 0.7 {
             palette
                 .dot_low
-                .lerp_srgb(palette.heat_mid, (heat - 0.33) / 0.35)
+                .lerp_srgb(palette.heat_mid, (heat - 0.35) / 0.35)
         } else {
             palette
                 .heat_mid
-                .lerp_srgb(palette.heat_high, (heat - 0.68) / 0.32)
+                .lerp_srgb(palette.heat_high, (heat - 0.7) / 0.3)
         }
     }
 
@@ -362,6 +365,14 @@ impl Theme {
     pub fn hotspot_glow(&self, heat: f32) -> f32 {
         self.map.glow_intensity * heat.clamp(0.0, 1.0).powf(1.5)
     }
+}
+
+/// 视觉感知压缩：真实单窗口的热度分布长尾极重，线性映射会让整张地图只剩一个亮点。
+///
+/// 只压缩**显示强度**，统计值、排序与悬停百分比仍使用原始 heat；地图、图例与
+/// PNG 导出共用这一条曲线。
+pub fn visual_heat(heat: f32) -> f32 {
+    heat.clamp(0.0, 1.0).powf(0.45)
 }
 
 fn check_positive(name: &str, value: f32) -> Result<()> {
@@ -412,10 +423,11 @@ mod tests {
     fn heat_ramp_preserves_endpoints_and_brightens_monotonically() {
         let theme = Theme::embedded().expect("合法");
         assert_eq!(theme.hotspot_color(0.0), theme.palette.dot_idle);
-        assert_eq!(theme.hotspot_color(0.33), theme.palette.dot_low);
-        assert_eq!(theme.hotspot_color(0.68), theme.palette.heat_mid);
         assert_eq!(theme.hotspot_color(1.0), theme.palette.heat_high);
-        let stops = [0.0, 0.33, 0.68, 1.0];
+        // 感知压缩把长尾抬到可见区间：0.1、0.2 不再贴地。
+        assert!(visual_heat(0.1) > 0.3, "{}", visual_heat(0.1));
+        assert!(visual_heat(0.2) > 0.45, "{}", visual_heat(0.2));
+        let stops = [0.0, 0.1, 0.2, 0.35, 0.5, 0.7, 0.9, 1.0];
         let mut previous = f32::MIN;
         for heat in stops {
             let luminance = theme.hotspot_color(heat).luminance();
@@ -425,8 +437,8 @@ mod tests {
             );
             previous = luminance;
         }
-        assert!(theme.hotspot_color(0.68).luminance() > theme.hotspot_color(0.33).luminance());
-        assert!(theme.hotspot_color(1.0).luminance() > theme.hotspot_color(0.68).luminance());
+        assert!(theme.hotspot_color(0.7).luminance() > theme.hotspot_color(0.35).luminance());
+        assert!(theme.hotspot_color(1.0).luminance() > theme.hotspot_color(0.7).luminance());
         assert!(theme.hotspot_size_scale(1.0) > theme.hotspot_size_scale(0.0));
         assert!(theme.hotspot_glow(1.0) > theme.hotspot_glow(0.5));
         assert_eq!(theme.hotspot_glow(0.0), 0.0);

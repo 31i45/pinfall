@@ -191,6 +191,17 @@ impl HeatScene {
         }
         samples
     }
+
+    /// 时刻 `t_ms` 是否仍在动效中；用于上层决定是否继续请求重绘。
+    pub fn is_active(&self, t_ms: f64) -> bool {
+        let longest = self
+            .motion
+            .erupt_ms
+            .max(self.motion.heat_ms)
+            .max(self.motion.fade_ms)
+            .max(self.motion.migrate_ms);
+        longest > 0 && (t_ms - self.start_ms) < f64::from(longest)
+    }
 }
 
 fn dot_for(map: &DotMap, lat: f32, lon: f32, place: &PlaceId) -> Result<u32> {
@@ -423,6 +434,27 @@ mod tests {
         let scene = HeatScene::new(&map, None, &field, Motion::instant(), 0.0).expect("场景");
         assert!(scene.is_empty());
         assert!(scene.sample(0.0).is_empty());
+    }
+
+    #[test]
+    fn scene_reports_active_only_inside_the_longest_transition() {
+        let map = map();
+        let (lat, lon) = center(&map, 18, 9);
+        let field = field(vec![cell(1, lat, lon, 0.5, HotState::Erupting)]);
+        let motion = Motion {
+            erupt_ms: 260,
+            heat_ms: 180,
+            fade_ms: 120,
+            migrate_ms: 300,
+            ..Motion::instant()
+        };
+        let scene = HeatScene::new(&map, None, &field, motion, 1_000.0).expect("场景");
+        assert!(scene.is_active(1_000.0));
+        assert!(scene.is_active(1_299.0));
+        assert!(!scene.is_active(1_300.0));
+
+        let instant = HeatScene::new(&map, None, &field, Motion::instant(), 0.0).expect("零时长");
+        assert!(!instant.is_active(0.0));
     }
 
     #[test]

@@ -560,7 +560,7 @@ mod tests {
     fn store_source_rejects_stale_algo_version() {
         let path = temp_db("stale-algo");
         let mut field = sample_field().expect("样例数据");
-        field.algo_version = "heat-0.0.1+geo-0.0.1+kw-0.0.1".to_owned();
+        field.algo_version = "heat-0.0.1+geo-0.0.1+kw-0.0.1+src-0.0.1".to_owned();
         write_snapshot(&path, &field, current_config_hash());
         let source = StoreSource::open(&path).expect("库源");
 

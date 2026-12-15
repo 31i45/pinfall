@@ -12,9 +12,9 @@ pub enum AppError {
     /// 契约层错误（快照校验等）。
     #[error(transparent)]
     Types(#[from] pinfall_types::Error),
-    /// 主题令牌错误。
+    /// 渲染层错误（主题令牌、点阵资产、相机与拾取）。
     #[error(transparent)]
-    Theme(#[from] crate::theme::ThemeError),
+    Render(#[from] pinfall_render::RenderError),
     /// i18n 资产错误。
     #[error(transparent)]
     I18n(#[from] crate::i18n::I18nError),

@@ -107,6 +107,24 @@ impl SceneFrame {
         hover: Option<Hover>,
         ring_color: Rgba8,
     ) -> Result<Self> {
+        Self::build_with_base(map, scene, camera, theme, t_ms, hover, ring_color, None)
+    }
+
+    /// 同 [`Self::build`]，但可传入上一帧的基础层。
+    ///
+    /// 基础层只随 `(地图签名, 档位, 步长)` 变化：键一致时直接复用缓存顶点，
+    /// 仅重建热点；键不一致才重新抽样。上层据此避免每帧重扫全部陆格。
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_with_base(
+        map: &DotMap,
+        scene: Option<&HeatScene>,
+        camera: &Camera,
+        theme: &Theme,
+        t_ms: f64,
+        hover: Option<Hover>,
+        ring_color: Rgba8,
+        cached_base: Option<&BaseLayer>,
+    ) -> Result<Self> {
         if let Some(scene) = scene
             && scene.map_signature() != map.signature()
         {
@@ -125,13 +143,17 @@ impl SceneFrame {
             pitch,
         )?;
 
-        let base = BaseLayer {
-            key: BaseKey {
-                map_signature: map.signature(),
-                cell_deg_milli: step.cell_deg_milli,
-                stride: step.stride,
+        let key = BaseKey {
+            map_signature: map.signature(),
+            cell_deg_milli: step.cell_deg_milli,
+            stride: step.stride,
+        };
+        let base = match cached_base {
+            Some(cached) if cached.key == key => cached.clone(),
+            _ => BaseLayer {
+                key,
+                points: sample_base(map, step),
             },
-            points: sample_base(map, step),
         };
 
         let mut spots = Vec::new();
@@ -425,6 +447,48 @@ mod tests {
         assert_eq!(ring.center_px, hover.screen_px);
         assert_eq!(ring.radius_px, hover.radius_px);
         assert_eq!(ring.color, theme.palette.accent);
+    }
+
+    #[test]
+    fn cached_base_is_reused_only_while_the_key_matches() {
+        let map = fine_map();
+        let theme = theme();
+        let first = SceneFrame::build(
+            &map,
+            None,
+            &camera(2.0),
+            &theme,
+            0.0,
+            None,
+            theme.palette.accent,
+        )
+        .expect("构建");
+        let reused = SceneFrame::build_with_base(
+            &map,
+            None,
+            &camera(2.0),
+            &theme,
+            0.0,
+            None,
+            theme.palette.accent,
+            Some(&first.base),
+        )
+        .expect("复用缓存");
+        assert_eq!(first.base, reused.base);
+
+        let resampled = SceneFrame::build_with_base(
+            &map,
+            None,
+            &camera(4.0),
+            &theme,
+            0.0,
+            None,
+            theme.palette.accent,
+            Some(&first.base),
+        )
+        .expect("重新抽样");
+        assert_ne!(first.base.key(), resampled.base.key());
+        assert!(resampled.base.len() > first.base.len());
     }
 
     #[test]

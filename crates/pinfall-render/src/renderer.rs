@@ -572,7 +572,12 @@ impl MapRenderer {
         }
 
         if self.hot_count > 0 {
-            self.ensure_glow(camera)?;
+            let viewport = camera.viewport();
+            self.ensure_glow(
+                viewport.dpr,
+                viewport.width_px.ceil().max(1.0) as u32,
+                viewport.height_px.ceil().max(1.0) as u32,
+            )?;
         }
 
         let mut encoder = self
@@ -588,7 +593,23 @@ impl MapRenderer {
     /// 把纯场景帧装进 GPU 资源：基础层、热点实例、悬停环与光晕目标。
     ///
     /// 不创建命令缓冲、不提交，便于调用方把绘制并入自己的编码器。
+    /// 光晕目标取相机视口尺寸；离屏目标尺寸不同时请用
+    /// [`Self::render_to_texture`]，它按目标纹理尺寸分配光晕。
     pub fn prepare(&mut self, frame: &SceneFrame, camera: &Camera) -> Result<()> {
+        let viewport = camera.viewport();
+        let size = (
+            viewport.width_px.ceil().max(1.0) as u32,
+            viewport.height_px.ceil().max(1.0) as u32,
+        );
+        self.prepare_with_glow(frame, camera, size)
+    }
+
+    fn prepare_with_glow(
+        &mut self,
+        frame: &SceneFrame,
+        camera: &Camera,
+        glow_px: (u32, u32),
+    ) -> Result<()> {
         self.ensure_frame_base(frame)?;
         self.write_globals(camera, 0.0);
 
@@ -614,7 +635,7 @@ impl MapRenderer {
         }
 
         if self.hot_count > 0 {
-            self.ensure_glow(camera)?;
+            self.ensure_glow(camera.viewport().dpr, glow_px.0, glow_px.1)?;
         }
         Ok(())
     }
@@ -720,15 +741,17 @@ impl MapRenderer {
 
     /// 新路径：把纯场景帧渲染到调用方提供的纹理视图，命令写入调用方的编码器。
     ///
-    /// 调用方负责提交编码器；本方法只做 `prepare` + `paint`。
+    /// `target_px` 是目标纹理的物理像素尺寸；光晕中间目标按它分配，而不是按相机
+    /// 视口，离屏纹理与视口尺寸不一致时也不会错位。调用方负责提交编码器。
     pub fn render_to_texture(
         &mut self,
         frame: &SceneFrame,
         camera: &Camera,
+        target_px: [u32; 2],
         target: &wgpu::TextureView,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<()> {
-        self.prepare(frame, camera)?;
+        self.prepare_with_glow(frame, camera, (target_px[0].max(1), target_px[1].max(1)))?;
         self.paint(target, encoder);
         Ok(())
     }
@@ -914,10 +937,10 @@ impl MapRenderer {
         self.hot_capacity = capacity;
     }
 
-    fn ensure_glow(&mut self, camera: &Camera) -> Result<()> {
-        let viewport = camera.viewport();
-        let width = viewport.width_px.ceil().max(1.0) as u32;
-        let height = viewport.height_px.ceil().max(1.0) as u32;
+    /// 光晕中间目标按**目标纹理**尺寸分配；`dpr` 只用于模糊核换算。
+    fn ensure_glow(&mut self, dpr: f32, width: u32, height: u32) -> Result<()> {
+        let width = width.max(1);
+        let height = height.max(1);
         if self
             .glow
             .as_ref()
@@ -966,7 +989,7 @@ impl MapRenderer {
         let bind_a = make_bind(&view_a);
         let bind_b = make_bind(&view_b);
 
-        let sigma = self.theme.map.glow_radius_px * viewport.dpr * 0.35;
+        let sigma = self.theme.map.glow_radius_px * dpr * 0.35;
         let horizontal = BlurParams {
             direction: [1.0 / width as f32, 0.0, sigma, 0.0],
         };

@@ -192,9 +192,16 @@ fn visual_regression_three_known_inputs() {
         idle_pixel[1] > idle_pixel[0] && idle_pixel[1] > idle_pixel[2],
         "空闲点必须保持青绿色：{idle_pixel:?}"
     );
+    // 低热点 0.25 经 h^0.45 压缩后落到 ramp 中段（约 #AD5732），叠加 0.76 alpha
+    // 与光晕后中心像素应明显亮于空闲点、又明显暗于高热点。数值按新 ramp 手算，
+    // 无 GPU 沙箱无法回读，需在 Windows 真机重新基线。
     assert!(
-        (40..120).contains(&low_pixel[0]) && (45..125).contains(&low_pixel[1]),
+        (110..200).contains(&low_pixel[0]) && (55..130).contains(&low_pixel[1]),
         "低热点中心像素越界：{low_pixel:?}"
+    );
+    assert!(
+        low_pixel[0] > idle_pixel[0],
+        "低热点必须比空闲点更暖更亮：{low_pixel:?} vs {idle_pixel:?}"
     );
     assert!(
         high_pixel[0] > 200 && (90..180).contains(&high_pixel[1]) && high_pixel[2] < 120,

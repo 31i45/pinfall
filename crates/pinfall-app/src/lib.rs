@@ -9,7 +9,6 @@
 pub mod i18n;
 pub mod settings;
 pub mod source;
-pub mod theme;
 
 mod app;
 mod error;
@@ -17,7 +16,6 @@ mod fonts;
 mod grid_asset;
 mod live_boot;
 mod map_gpu;
-mod scene;
 mod windows;
 
 pub use app::{PinfallApp, RunOptions, run};

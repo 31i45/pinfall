@@ -1,4 +1,4 @@
-// 方形点：基础点阵与热点叠加共用同一套顶点/片元逻辑。
+// 圆点：基础点阵与热点叠加共用同一套顶点/片元逻辑。
 // 所有尺寸与位置均为物理像素；中心点按设备像素对齐，避免缩放时摩尔纹。
 
 struct Globals {
@@ -72,8 +72,10 @@ fn vs_hot(@builtin(vertex_index) index: u32, hot: HotIn) -> DotOut {
 
 @fragment
 fn fs_dot(input: DotOut) -> @location(0) vec4<f32> {
-    let distance = max(abs(input.local.x), abs(input.local.y)) - input.half_size;
-    let coverage = clamp(0.5 - distance, 0.0, 1.0);
+    // 圆点：用屏幕空间导数做 1 px 羽化，任何缩放下都保持圆形而不是方块。
+    let distance = length(input.local);
+    let feather = max(fwidth(distance) * 1.2, 0.75);
+    let coverage = 1.0 - smoothstep(input.half_size - feather, input.half_size + feather, distance);
     if (coverage <= 0.0) {
         discard;
     }
