@@ -3,9 +3,10 @@
 //! 库与 CLI/桌面端共用：CLI 只保留 clap 参数与地图资产加载，桌面端只负责选路径与
 //! 提示；统计与渲染算法都在这里，任何调用方都不得复制一份。
 //!
-//! PNG 走**简易等距圆柱栅格化**（不复用 S6 的 wgpu 离屏渲染）：导出不该依赖 GPU
-//! 上下文，预览图只需要在任意机器上确定性产出。颜色与点径全部读取
-//! `assets/theme.v1.json`；点阵资产由调用方传入，库内不读工作区路径。
+//! PNG 与桌面渲染共用**同一份视觉模型**：`pinfall-render` 以 `default-features = false`
+//! 引入，取 `Theme` + `Camera` + `SceneFrame` 做 CPU 栅格化，因此导出不需要 GPU 上下文，
+//! 也不会因颜色曲线出现第二份实现。颜色与点径全部来自 `assets/theme.v1.json`；
+//! 点阵资产由调用方传入，库内不读工作区路径。
 
 use std::path::{Path, PathBuf};
 
@@ -74,6 +75,9 @@ pub enum ExportError {
     /// PNG 编码失败。
     #[error("PNG 错误：{0}")]
     Png(#[from] png::EncodingError),
+    /// 渲染层错误（主题令牌、地图资产、场景与档位不一致）。
+    #[error("渲染错误：{0}")]
+    Render(#[from] pinfall_render::RenderError),
     /// 导出内容非法（例如关键词下标越界）。
     #[error("导出错误：{0}")]
     Export(String),

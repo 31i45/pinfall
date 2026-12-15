@@ -11,7 +11,7 @@
    `fixtures/heatfield.v3.sample.json`、`fixtures/world.grid.sample.bin` 为**只读共享契约**。
    `assets/heat.config.v1.json` 与 `fixtures/heatfield.sample.json` 保留为**显式拒绝用例**，不得修改、不得手工编辑。
 2. 并行会话只能在归属 crate 内新增文件；所需依赖已全部写入 `[workspace.dependencies]`，直接 `dep.workspace = true` 引用，**不得指定版本、不得新增依赖**。
-3. 依赖方向严格单向：`pinfall-types` ← 其他全部；`ingest/geo/keywords → heat → pipeline → store → export`（`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产文件 → render ← app`；`platform ← app`；`store/export ← app`（桌面端只读快照，不引入 pipeline）。禁止反向或环状引用。
+3. 依赖方向严格单向：`pinfall-types` ← 其他全部；`ingest/geo/keywords → heat → pipeline → store → export`（`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产文件 → render ← app`；`export → render（pure，不带 gpu）`；`platform ← app`；`store/export ← app`（桌面端只读快照，不引入 pipeline）。禁止反向或环状引用。
 4. `app` 是唯一组合根：允许依赖 `store`、`export`、`render`、`platform`，并负责构造具体后端；`render` 不得依赖 `app`、`store` 或 `pipeline`；`pipeline` 不得依赖 `app` 或 `render`。UI 取数与渲染之间只传 `HeatField`/渲染输入。
 5. 采集层禁止引入 async 运行时（`tokio` 等），统一 `ureq` 同步 HTTP。
 6. 失败必须显式返回错误：网络、解析、数据缺失、版本不符都不得静默降级、不得伪造数据。
@@ -230,6 +230,12 @@ RawItem            (S1 采集：原始 URL/标题/时间/语言提示/publisher?
 
 `app` 是唯一组合根，可以依赖 `store`/`export` 并构造具体后端；`render` **只能**依赖 `HeatField` 与渲染输入，
 不得依赖 `app`、`pipeline`、`store` 或任何具体后端类型。UI 单窗口取数统一走 `HeatFieldSource`。
+
+`pinfall-render` 的 `gpu` feature（默认开启）只覆盖 `renderer`/`snapshot` 及其依赖
+（`wgpu`、`pollster`、`bytemuck`、`png`）；`camera`/`scene`/`sample`/`picking`/`theme`/`anim`/`asset`
+保持纯模块，`default-features = false` 仍可编译。`pinfall-export` 以 `default-features = false`
+依赖 `pinfall-render`，PNG 导出复用同一份 `Theme` + `Camera` + `SceneFrame` 做 CPU 光栅化：
+`cargo tree -p pinfall-export` 不得出现 `wgpu`/`pollster`，导出进程不得要求任何 GPU 上下文。
 
 > 现状说明：`pipeline → store` 仍是既有编排方向（`baseline_from_store`、`build_and_store` 的持久化）。
 > 若要进一步收敛为「`pipeline` 不依赖 `store`」，需要把快照持久化拆到独立编排层，属 M2 架构决策，本版本未实施。

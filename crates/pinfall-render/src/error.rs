@@ -50,6 +50,7 @@ pub enum RenderError {
     InvalidViewport(String),
 
     /// 渲染目标必须使用 sRGB 格式，否则颜色空间无法正确呈现。
+    #[cfg(feature = "gpu")]
     #[error("渲染目标格式 {0:?} 不是 sRGB")]
     UnsupportedTargetFormat(wgpu::TextureFormat),
 

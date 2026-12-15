@@ -3102,6 +3102,7 @@ name = "pinfall-export"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "pinfall-render",
  "pinfall-store",
  "pinfall-types",
  "png",

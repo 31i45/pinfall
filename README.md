@@ -100,7 +100,7 @@ crates/
 ├─ pinfall-keywords/  S3 关键词：中英分词、TF-IDF、突增
 ├─ pinfall-heat/      S4 热度：五项融合、基线 z-score、状态机
 ├─ pinfall-mapgen/    S5 地图资产：Natural Earth → PFGRID v1 点阵
-├─ pinfall-render/    S6 渲染：wgpu 实例化点阵、动效、拾取、离屏快照
+├─ pinfall-render/    S6 渲染：wgpu 实例化点阵、动效、拾取、离屏快照；纯模块可无 GPU 复用
 ├─ pinfall-platform/  S7 平台：置顶/点击穿透/托盘/原生保存对话框
 ├─ pinfall-app/       S7 外壳：eframe 主窗、时间轴回放、检查器、浮窗、地图对比、单一导出、i18n
 ├─ pinfall-store/     S8 存储：SQLite、快照、查询、导出
@@ -109,10 +109,12 @@ crates/
 ```
 
 依赖方向严格单向：`pinfall-types` ← 全部；`ingest/geo/keywords → heat → pipeline → store → export`
-（`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产 → render ← app`；`platform ← app`；
-`store/export ← app`（桌面端以只读方式读取本地快照，不经 pipeline）。`app` 是唯一组合根，允许依赖
-`store`/`export` 并构造具体后端；`render` 只接受 `HeatField` 与渲染输入，不依赖 `app`、`store`、
-`pipeline` 或任何具体后端类型。
+（`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产 → render ← app`；`export → render`（纯模块，
+不带 `gpu` feature）；`platform ← app`；`store/export ← app`（桌面端以只读方式读取本地快照，不经
+pipeline）。`app` 是唯一组合根，允许依赖 `store`/`export` 并构造具体后端；`render` 只接受 `HeatField`
+与渲染输入，不依赖 `app`、`store`、`pipeline` 或任何具体后端类型。`render` 的 `gpu` feature（默认开启）
+只覆盖 wgpu 相关模块，关闭后 `camera`/`scene`/`sample`/`picking`/`theme`/`anim`/`asset` 仍可用，
+因此 PNG 导出复用同一份 `Theme` 与 `SceneFrame` 却不依赖 GPU。
 
 ## 4. 确定性与隐私
 
