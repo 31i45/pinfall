@@ -13,6 +13,24 @@
   "sources": [
     {
       "kind": "rss",
+      "id": "bbc.world",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "guardian.world",
+      "url": "https://www.theguardian.com/world/rss",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
+      "id": "aljazeera.all",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml",
+      "lang_hint": "en"
+    },
+    {
+      "kind": "rss",
       "id": "people.world",
       "url": "https://www.people.com.cn/rss/world.xml",
       "lang_hint": "zh"

@@ -169,10 +169,14 @@ fn app_config_is_a_fast_rss_only_subset() {
     }
 }
 
-/// M6.1 冻结的完整清单：8 个桌面 RSS + 8 个完整清单专用 RSS + GDELT GKG。
+/// M6.1 冻结的完整清单：8 个桌面 RSS + 8 个完整清单专用 RSS + 3 个当前环境不可达的
+/// 重要来源 + GDELT GKG，共 20 个。
 ///
 /// 这个集合是显式决策，不是「配置里碰巧有什么」：删源、加源都必须同时改这里与
 /// `docs/sources.md` §2，避免配置与文档各说各话。
+///
+/// 可达性不是存在性依据：BBC / Guardian / Al Jazeera 是重要来源，必须留在清单里；
+/// 当前环境拿不到只影响运行期健康状态（partial 跳过并记录），不构成移除理由。
 #[test]
 fn source_inventory_matches_the_m6_1_decision() {
     let config = example_config();
@@ -201,17 +205,21 @@ fn source_inventory_matches_the_m6_1_decision() {
         "arstechnica.all",
         "who.news",
         "thelocal.de",
+        // 当前环境不可达但必须保留的重要来源（运行期 partial 跳过，不进 app）
+        "bbc.world",
+        "guardian.world",
+        "aljazeera.all",
         // 开放数据
         "gdelt.gkg",
     ]
     .into_iter()
     .collect();
-    assert_eq!(ids, expected, "完整清单与 M6.1 冻结的 17 个源不一致");
+    assert_eq!(ids, expected, "完整清单与 M6.1 冻结的 20 个源不一致");
 
-    for removed in ["bbc.world", "guardian.world", "aljazeera.all"] {
+    for retained in ["bbc.world", "guardian.world", "aljazeera.all"] {
         assert!(
-            !ids.contains(removed),
-            "{removed} 当前网络不可达，必须移出内置清单（证据保留在 docs/sources.md §2.2）"
+            ids.contains(retained),
+            "{retained} 是重要来源，不能因为当前环境不可达而移除"
         );
     }
     assert_eq!(config.timeout_secs, 5);

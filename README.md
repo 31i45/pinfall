@@ -215,12 +215,15 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
 - 默认体验已是实时新闻：不带数据路径启动时，GUI 先显示加载层，并用 `--internal-cli`
   重新执行自身、以 `--sources-preset app` 采集当前日窗口，成功后再打开地图；单个 RSS
   失败会跳过并记录警告，全部失败且没有上次成功数据时显示错误层，不退回演示。
-  app 预设只含 8 个可达 RSS，5 秒超时、不重试、不含 GDELT（最坏约 42 秒，压在 45 秒预算内）；
+  app 预设只含 8 个可达 RSS，5 秒超时、不重试、不含 GDELT（8 源全部超时的最坏实测 40.18 秒，
+  压在 45 秒预算内；11 源实测 55.20 秒，所以扩到 11 源前必须先做并发）；
   完整 GDELT 仍可通过 `--sources-preset full` 使用，但按日窗口会下载当天全部批次，
-  串行耗时远超 45 秒。**当前覆盖边界**：内置完整清单 17 个源（16 RSS + GDELT，含 10 个
+  串行耗时远超 45 秒。**当前覆盖边界**：内置完整清单 20 个源（19 RSS + GDELT，含 10 个
   未复测的新源），app 的 8 个源是当前网络下的最小可信集；要上 14–15 个源必须 3–4 路并发
-  （M6.2）。这不是全球覆盖：Reuters 公开 RSS 已下线，AP 无公开 RSS，NYT / CNN / DW 不可达，
-  BBC / Guardian / Al Jazeera 已因 0/3 可达移出清单（见 [docs/sources.md](docs/sources.md) §2）。
+  （M6.2）。这不是全球覆盖：Reuters 公开 RSS 已下线，AP 无公开 RSS，NYT / CNN / DW 不可达；
+  BBC / Guardian / Al Jazeera 是重要来源，保留在 `full` 里，当前环境不可达时由 partial
+  逐源跳过并记录健康状态，M6.2 并发后再加入 app（8→11），不是永久排除
+  （见 [docs/sources.md](docs/sources.md) §2）。
   默认实时库在 `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`，首次启动需要联网。
   `--demo` 保留为完全离线的演示入口。
 - 已修复并回归：国家/州 GeoHint 误锚城市、同名城市无距离约束、AI/TV 国家码噪声、

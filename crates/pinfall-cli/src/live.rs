@@ -126,19 +126,23 @@ mod tests {
     }
 
     #[test]
-    fn embedded_full_sources_drop_unreachable_feeds_and_keep_gdelt() {
-        let config =
-            IngestConfig::from_json(DEFAULT_SOURCES).expect("内嵌完整采集配置必须可解析");
+    fn embedded_full_sources_keep_important_unreachable_feeds_and_gdelt() {
+        let config = IngestConfig::from_json(DEFAULT_SOURCES).expect("内嵌完整采集配置必须可解析");
         assert!(!config.retry_once, "完整清单也不重试");
         assert_eq!(config.timeout_secs, 5, "完整清单与桌面共用 5 秒超时");
+        assert_eq!(
+            config.enabled_sources().count(),
+            20,
+            "完整清单共 20 个源（19 RSS + GDELT）"
+        );
         let ids = config
             .enabled_sources()
             .map(|source| source.id())
             .collect::<Vec<_>>();
-        for removed in ["bbc.world", "guardian.world", "aljazeera.all"] {
+        for retained in ["bbc.world", "guardian.world", "aljazeera.all"] {
             assert!(
-                !ids.contains(&removed),
-                "当前网络不可达的 {removed} 不应留在完整清单里"
+                ids.contains(&retained),
+                "{retained} 是重要来源，当前环境不可达不能作为移除理由"
             );
         }
         for added in [

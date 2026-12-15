@@ -127,7 +127,7 @@ pub enum Command {
 /// `--live` 的采集清单预设。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum SourcePreset {
-    /// 完整内置清单：16 个 RSS + GDELT GKG，5 秒超时、不重试、单源失败不中止；
+    /// 完整内置清单：19 个 RSS + GDELT GKG（共 20 个），5 秒超时、不重试、单源失败不中止；
     /// 按日窗口会下载当天全部批次，串行耗时会超过桌面 45 秒预算（并发见 M6.2）。
     Full,
     /// 桌面默认：8 个可达 RSS，5 秒超时、不重试、不含 GDELT，压在 45 秒刷新预算内。
