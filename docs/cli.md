@@ -77,7 +77,7 @@ pinfall clear    --yes
 | `--cassette <file>` | 从指定 JSON 夹具加载 |
 | `--live` | 使用真实来源（S1 采集 → S2 锚定），写入 `documents` 表 |
 | `--sources <file>` | 采集配置；仅 `--live` 使用，优先级最高 |
-| `--sources-preset app\|full` | `--live` 的内嵌清单预设；`app` 只用 8 个可达 RSS、5 秒超时、不重试，不含 GDELT；`full` 为 19 个 RSS + GDELT（共 20 个）、同样 5 秒超时且不重试。两个预设都允许单个来源失败（全部失败才报错）。省略时取 `full`；`PINFALL_SOURCES` 仍覆盖预设 |
+| `--sources-preset app\|full` | `--live` 的内嵌清单预设；`app` 为 20 个 RSS（5 秒超时、4 路并发、不重试、不含 GDELT）；`full` 为 42 个 RSS + GDELT（共 43 个、10 秒超时、8 路并发、`deadline_secs=600`）。两个预设都允许单个来源失败（全部失败才报错），并输出 `sources=… ok=… failed=… timeout=… cancelled=…` 汇总。省略时取 `full`；`PINFALL_SOURCES` 仍覆盖预设 |
 
 RSS/Atom 条目缺标题、标题为空白或链接无法解析时，采集会返回带来源与条目索引的显式错误；
 不会丢弃坏条目后把剩余条目当作完整成功结果。
@@ -98,7 +98,7 @@ RSS/Atom 条目缺标题、标题为空白或链接无法解析时，采集会�
 | `--cassette <file>` | 使用外部夹具 |
 | `--live` | 真实采集并计算，写入快照 |
 | `--sources <file>` | 采集配置；仅 `--live` 使用，优先级最高 |
-| `--sources-preset app\|full` | `app` 为桌面的 8 个 RSS 预设（5 秒超时、不重试）；`full` 为 19 个 RSS + GDELT（共 20 个）的完整清单（同样 5 秒、不重试）。两者都允许单个来源失败，全部失败才报错 |
+| `--sources-preset app\|full` | `app` 为桌面的 20 个 RSS 预设（5 秒超时、4 路并发、不重试）；`full` 为 42 个 RSS + GDELT（共 43 个）的完整清单（10 秒、8 路、`deadline_secs=600`）。两者都允许单个来源失败，全部失败才报错 |
 
 离线夹具只包含一个日窗口（`2026-12-10T00:00:00Z..2026-12-11T00:00:00Z`）。
 若 `--window week` 或 `--end` 与夹具窗口不一致，命令会报错并打印夹具窗口，

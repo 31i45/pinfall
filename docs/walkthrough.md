@@ -54,7 +54,7 @@
 | 地图 | Natural Earth 1:50m 国家多边形栅格化为 1°（360×180）与 0.5°（720×360）两档，并按 1:50m `lakes` 扣除水体（扣湖后陆地 1° 22,595 格、0.5° 88,762 格）；小于 1/4 格的岛礁不按面积生成；Somaliland、N. Cyprus、Siachen 记为「陆地无国家」（索引 1）；LABEL_X/LABEL_Y 最小可见性保证每国至少 1 格（单格国家 1° 79 个、0.5° 62 个）；`--verify` 仍只校验 6 个城市与 3 个岛屿；单格国家的形状压缩与 61 个首府例外是分辨率事实，见 [backlog.md](backlog.md) 第 9、10 项 | [map-asset.md](map-asset.md) §5、§6、§7、§10 |
 | 国家 | 资产国家表含 237 个 ISO2，1°/0.5° 两档均 237/237 至少一格 | `assets/world.grid.v1.meta.json`、[geo-coverage.md](geo-coverage.md)、[map-asset.md](map-asset.md) §5 |
 | 城市 | 源为 GeoNames `cities15000` 共 34,274 行（人口 ≥ 1.5 万或首都），另有 Natural Earth populated places 与 admin1；**没有 admin2/区县**（是否补区县见 [backlog.md](backlog.md) 第 8 项） | [prep.rs](../crates/pinfall-geo/src/prep.rs) |
-| 来源 | 内置完整清单 20 个源（19 RSS + GDELT GKG）。桌面 `app` 预设 8 个 RSS：人民网、中国新闻网、新华网英文、NPR、France 24、UN News、韩联社英文、SBS Australia；`full` 另含 BBC、Guardian、Al Jazeera、The National、Africanews、Global News Canada、EUobserver、Japan Today、Ars Technica、WHO News、The Local Germany 与 GDELT。2026-12-12 实测旧源 7 个可达；M6.1 新增 10 个源**未复测**（只有来源审计记录）；BBC / Guardian / Al Jazeera 是重要来源，保留在 `full`，当前环境不可达由 partial 跳过并记录健康状态，M6.2 并发后加入 app（8→11）。**不是全球覆盖**：8 源是当前网络下的最小可信集，14–15 源必须并发（M6.2） | [sources.md](sources.md) §2 |
+| 来源 | M6.2 起：内置完整清单 **43 个源**（42 RSS + GDELT GKG），桌面 `app` 预设 **20 个 RSS**（由 5 秒超时、4 路并发、`deadline_secs=45` 采集）。app 的 20 个 id 与 full 的前 20 个完全一致：BBC、Guardian、NPR、Al Jazeera、France 24、DW、RFI、CBC、SBS、UN News、CNA、韩联社、The Hindu、人民网、中国新闻网、新华网英文、CGTN、The National、Africanews、Ars Technica；full 另含 22 个 RSS（新华网时政、环球时报、Euronews、Politico EU、EUobserver、Japan Times、Focus Taiwan、海峡时报、SCMP、NYT、WSJ、FT、Economist、MEE、The Verge、WIRED、MIT Tech Review、IEEE Spectrum、Science、Nature、STAT、WHO）与 GDELT。2026-12-12 实测 9 个可达、5 个不可达但保留（BBC/Guardian/Al Jazeera/DW/NYT），其余未复测。**不是全球覆盖**：这是「结构性覆盖 + 明确的不可得源」，可持续性见 [sources.md](sources.md) §2 | [sources.md](sources.md) §2 |
 | 窗口完整性 | 构建合并库内同窗口文档与本次抓取文档（按 `DocId` 去重，本次优先）；桌面端右下显示完整/部分/未知三态覆盖摘要，旧数据与文件源显示「未知」 | [pipeline.rs](../crates/pinfall-pipeline/src/pipeline.rs)、[store.rs](../crates/pinfall-store/src/store.rs)、[app.rs](../crates/pinfall-app/src/app.rs) |
 | 冷启动 | **历史候选（2026-12-12 双 exe 旧候选）**：release 两轮复测中位数 526 ms（内嵌演示）/ 730–748 ms（八日真实库）；原计划目标 `< 400 ms` 未达成，预算已在 [performance.md](performance.md) §0.1 显式修订为 `≤ 1500 ms`。**单 exe 版没有实测数字，待 Windows CI/真机复测** | [performance.md](performance.md) §0.1（历史） |
 
@@ -159,16 +159,19 @@
 - 默认无参数启动改为实时模式：GUI 先显示不透明加载层，后台调用同目录
   `pinfall-cli.exe build --window day --live --sources-preset app`，成功后主线程打开
   `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite` 并替换占位状态；`--demo` 保留为完全离线入口。
-- app 预设 `fixtures/ingest/sources.app.json` 只含 8 个 RSS（人民网、中国新闻网、新华网英文、
-  NPR、UN News、France 24、韩联社英文、SBS Australia），5 秒超时、不重试、不含 GDELT；
-  完整清单仍通过 `--sources-preset full` 或 `--sources` 使用。默认不用 GDELT 的原因是按日
+- app 预设 `fixtures/ingest/sources.app.json` 在 M6.1 是 8 个 RSS，M6.2 起扩到 **20 个 RSS**，
+  5 秒超时、**4 路并发**、不重试、不含 GDELT；完整清单仍是 `--sources-preset full`
+  （43 源、10 秒、8 路、`deadline_secs=600`）或 `--sources`。默认不用 GDELT 的原因是按日
   窗口会下载当天全部 15 分钟批次，启动时间不可接受。
-  **M6.1（2026-12-15）更新**：本条原记「6 个 RSS、10 秒超时」，现按 8 源 + 5 秒改写，
-  预算重算见 [sources.md](sources.md) §2。
-- 容错（**M6.1 更新**）：`app` 与 `full` 预设都打开 `Pipeline::with_partial_sources(true)`，
-  单个来源失败记录警告并继续；全部来源失败才报错。此前 `full` 保持严格，会让一个不可达
-  来源整批中止。**源的重要性第一**：BBC / Guardian / Al Jazeera 保留在 `full`，
-  当前环境不可达只体现为运行期健康状态，不作为移除依据。
+  **M6.2（2026-12-15）更新**：本轮把采集从串行改成有界并发 + 全局截止，预算重算见
+  [sources.md](sources.md) §2；20 源全失败的实测 25.92 秒（4 路、TEST-NET 地址）。
+- 容错（**M6.1 更新 / M6.2 扩展**）：`app` 与 `full` 预设都打开
+  `Pipeline::with_partial_sources(true)`，单个来源失败记录警告并继续；全部来源失败才报错。
+  此前 `full` 保持严格，会让一个不可达来源整批中止。**源的重要性第一**：BBC / Guardian /
+  Al Jazeera 保留在清单里，当前环境不可达只体现为运行期健康状态，不作为移除依据。
+  M6.2 起每个来源都有结构化结局（`source_statuses`：成功/失败/超时/取消），
+  `build` 会打印 `sources=N ok=… failed=… timeout=… cancelled=…`；
+  桌面壳**还没有**展示「N/M 源可用」，留到 M6.3。
 - 真机实测捕获并修复 GDELT 非 UTF-8 字节导致整批被拒的问题：`parse_csv` 先做 lossy
   UTF-8 转换，坏字节替换为 U+FFFD，再由字段规则决定是否跳过；新增
   `invalid_utf8_does_not_drop_the_whole_batch` 回归。

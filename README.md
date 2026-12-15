@@ -67,7 +67,7 @@ cargo run -p pinfall-app --release -- export --format png --out data/out `
   --db data/pinfall.sqlite
 
 # 3. 用真实来源构建（需要可访问 RSS/GDELT 的网络）
-#    app 预设只取 8 个可达 RSS，5 秒超时、不重试，适合桌面启动
+#    app 预设取 20 个 RSS，5 秒超时、4 路并发、不重试，适合桌面启动
 cargo run -p pinfall-app --release -- build --window day --db data/live.sqlite `
   --live --sources-preset app
 
@@ -91,7 +91,7 @@ cargo run -p pinfall-app --release -- data/out/pinfall-day-20261210-heatfield.js
 桌面端当前没有时间轴回放与粒度切换控件（回放/对比交给 CLI 的 `replay`/`diff`）。
 
 不带数据路径时默认是实时模式：`pinfall-app` 用 `--internal-cli` 重新执行自身，用 app 预设
-（8 个可达 RSS、5 秒超时、不重试）采集当前日窗口，写入
+（20 个 RSS、5 秒超时、4 路并发、不重试）采集当前日窗口，写入
 `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`，成功后再打开地图；首次启动需要联网。
 单个 RSS 失败会记录警告并继续使用其余来源；全部失败且没有上次成功数据时显示错误层，
 不会退回演示。`--demo` 才是完全离线的演示入口。
@@ -215,14 +215,15 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
 - 默认体验已是实时新闻：不带数据路径启动时，GUI 先显示加载层，并用 `--internal-cli`
   重新执行自身、以 `--sources-preset app` 采集当前日窗口，成功后再打开地图；单个 RSS
   失败会跳过并记录警告，全部失败且没有上次成功数据时显示错误层，不退回演示。
-  app 预设只含 8 个可达 RSS，5 秒超时、不重试、不含 GDELT（8 源全部超时的最坏实测 40.18 秒，
-  压在 45 秒预算内；11 源实测 55.20 秒，所以扩到 11 源前必须先做并发）；
-  完整 GDELT 仍可通过 `--sources-preset full` 使用，但按日窗口会下载当天全部批次，
-  串行耗时远超 45 秒。**当前覆盖边界**：内置完整清单 20 个源（19 RSS + GDELT，含 10 个
-  未复测的新源），app 的 8 个源是当前网络下的最小可信集；要上 14–15 个源必须 3–4 路并发
-  （M6.2）。这不是全球覆盖：Reuters 公开 RSS 已下线，AP 无公开 RSS，NYT / CNN / DW 不可达；
-  BBC / Guardian / Al Jazeera 是重要来源，保留在 `full` 里，当前环境不可达时由 partial
-  逐源跳过并记录健康状态，M6.2 并发后再加入 app（8→11），不是永久排除
+  app 预设是 **20 个 RSS**（5 秒超时、**4 路并发**、不重试、不含 GDELT），完整清单是
+  **43 个源**（42 RSS + GDELT，10 秒超时、**8 路并发**、`deadline_secs=600`）。
+  M6.2 的并发采集 + 全局截止把 app 的最坏耗时压回预算内：2026-12-15 用 TEST-NET
+  不可路由地址模拟全部来源失败，20 源 / 4 路实测 **25.92 秒**（旧的 8 源串行实测 40.18 秒，
+  11 源串行 55.20 秒已超 45 秒）；父进程仍有 45 秒 kill 兜底。**当前覆盖边界**：这是
+  「结构性覆盖 + 明确的不可得源」，不是全球覆盖——Reuters 公开 RSS 已下线、AP 无公开 RSS；
+  BBC / Guardian / Al Jazeera / DW / NYT 在当前环境不可达但保留在清单里（重要性优先），
+  运行期由 partial 逐源跳过并记录 `failed`/`timeout`/`cancelled`，
+  `build` 会输出 `sources=... ok=...` 汇总；app 全部 20 个源都是 full 的子集
   （见 [docs/sources.md](docs/sources.md) §2）。
   默认实时库在 `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`，首次启动需要联网。
   `--demo` 保留为完全离线的演示入口。
