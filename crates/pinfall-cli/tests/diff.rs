@@ -62,20 +62,29 @@ fn seed_two_windows(db: &Path) {
     let tokyo = PlaceId::City(pinfall_types::CityId::new(1850147).expect("合法城市"));
     let ukraine = PlaceId::Country(CountryCode::new("UA").expect("合法国家"));
     after.cells.retain(|cell| cell.place != london);
-    after
+    // 合成快照没有历史：手动给出「有统计证据」的基线，z 才能合法离开 0。
+    let statistical = pinfall_types::CellBaseline {
+        windows: 28,
+        zero_windows: 0,
+        mean_coverage: 5.0,
+        std_coverage: 2.0,
+        state_basis: pinfall_types::StateBasis::Statistical,
+        z_saturated: false,
+    };
+    let ukraine_cell = after
         .cells
         .iter_mut()
         .find(|cell| cell.place == ukraine)
-        .expect("乌克兰")
-        .breakdown
-        .velocity_z = 3.83;
-    after
+        .expect("乌克兰");
+    ukraine_cell.breakdown.velocity_z = 3.83;
+    ukraine_cell.baseline = statistical;
+    let tokyo_cell = after
         .cells
         .iter_mut()
         .find(|cell| cell.place == tokyo)
-        .expect("东京")
-        .breakdown
-        .velocity_z = -1.0;
+        .expect("东京");
+    tokyo_cell.breakdown.velocity_z = -1.0;
+    tokyo_cell.baseline = statistical;
 
     // 用乌克兰单元作模板克隆，保证分项与量化合法，再覆盖地点身份与热度。
     let template = after

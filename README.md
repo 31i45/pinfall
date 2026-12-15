@@ -94,7 +94,7 @@ cargo run -p pinfall-app --release -- data/out/pinfall-day-20261210-heatfield.js
 
 ```text
 crates/
-├─ pinfall-types/     契约：领域类型、HeatField schema v2、错误、确定性规则（冻结）
+├─ pinfall-types/     契约：领域类型、HeatField schema v3、错误、确定性规则（冻结）
 ├─ pinfall-ingest/    S1 采集：RSS/Atom + GDELT GKG、限速、规范化、去重
 ├─ pinfall-geo/       S2 地理：GeoNames/Natural Earth 预处理 + 别名匹配与上卷
 ├─ pinfall-keywords/  S3 关键词：中英分词、TF-IDF、突增
@@ -120,7 +120,7 @@ crates/
   不参与输出，canonical JSON 的键为字典序。外部 JSON 会先在 `f64` 中拒绝超过 4 位的小数，
   再窄化为 `f32`，包括 `0.420000001` 这类窄化后看似合法的输入。RFC3339 小数秒在自定义
   窗口、文档索引和镜像文件名中保留，不会把同秒窗口合并或错收半开边界外文档。
-- 快照记录 `algo_version`、`config_hash`、`digest`，读取时三层校验；版本或配置不符
+- 快照记录 `algo_version`（四段）、`config_hash`、`digest`，读取时逐层校验；版本或配置不符
   会明确报错，拒绝把过期数据静默送进 UI。
 - 没有账号、遥测或上传；`--demo` 与显式本地查看不主动联网。默认启动会运行一次
   `--live --sources-preset app`，访问配置的 HTTPS RSS 来源并发送配置的 User-Agent；
@@ -205,8 +205,9 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
   合法外观的空数据；完整构建会把库内历史文档交给关键词基线，不再让所有 `burst` 恒为 0。
   RSS/Atom 坏条目会带索引显式报错，不再静默丢弃；地点集中度使用真实局部词频；
   超过 4 位的外部 JSON 浮点在窄化前拒绝。
-  八个固定 GDELT 日窗口在当前 `heat-0.3.0+geo-0.2.0+kw-0.2.0` 候选上的非零 burst 为
-  `0/176/190/160/182/171/173/187`，首日冷启动为 0。当前候选还启用了同源同标题去重，
+  八个固定 GDELT 日窗口在 `heat-0.3.0+geo-0.2.0+kw-0.2.0` 候选上的非零 burst 为
+  `0/176/190/160/182/171/173/187`，首日冷启动为 0（v3 重建后必须重新测量，这些数字只属于
+  旧算法候选）。当前候选还启用了同源同标题去重，
   因此文档数、部分地点、历史 z-score 与状态不能和旧候选直接等同；逐窗口数据与对比边界见
   [docs/walkthrough.md](docs/walkthrough.md) §3.2、§5.7。这证明历史通路已产生真实结果，
   **不等于完整 28 日基线或全部关键词精度已验收**。

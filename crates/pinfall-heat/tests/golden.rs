@@ -182,12 +182,20 @@ fn cell_named<'a>(field: &'a pinfall_types::HeatField, name: &str) -> &'a pinfal
 #[test]
 fn first_appearance_is_new_not_erupting() {
     let mut input = scenarios::erupting();
-    let tokyo = cell_named(&compute(&input, &scenarios::config()).expect("基准"), "Tokyo").place.clone();
+    let tokyo = cell_named(
+        &compute(&input, &scenarios::config()).expect("基准"),
+        "Tokyo",
+    )
+    .place
+    .clone();
     input
         .baseline
         .per_place
         .retain(|(place, _)| place != &tokyo);
-    input.baseline.previous_ranking.retain(|place| place != &tokyo);
+    input
+        .baseline
+        .previous_ranking
+        .retain(|place| place != &tokyo);
 
     let field = compute(&input, &scenarios::config()).expect("首次出现场景可计算");
     let cell = cell_named(&field, "Tokyo");
@@ -263,7 +271,12 @@ fn all_three_normalizations_are_supported_and_recorded() {
         config.normalization.kind = kind;
         let field = compute(&input, &config).expect("归一化模式必须可计算");
         assert_eq!(field.provenance.normalization, kind);
-        assert!(field.cells.iter().all(|cell| (0.0..=1.0).contains(&cell.heat)));
+        assert!(
+            field
+                .cells
+                .iter()
+                .all(|cell| (0.0..=1.0).contains(&cell.heat))
+        );
         // 报道数最多的巴黎在各模式下热度都不低于最少者。
         let paris = cell_named(&field, "Paris").heat;
         let madrid = cell_named(&field, "Madrid").heat;
@@ -314,8 +327,7 @@ fn constant_recency_is_marked_degenerate() {
     let field = compute(&input, &scenarios::config()).expect("批次时间场景可计算");
     for cell in &field.cells {
         assert!(
-            cell.degenerate_components
-                .contains(&ComponentKey::Recency),
+            cell.degenerate_components.contains(&ComponentKey::Recency),
             "{} 的 recency 在批次时间下恒定，必须被标注",
             cell.name_en
         );

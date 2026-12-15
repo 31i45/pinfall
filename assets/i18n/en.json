@@ -41,6 +41,7 @@
   },
   "state": {
     "unknown": "No baseline",
+    "new": "New",
     "erupting": "Erupting",
     "sustained": "Sustained",
     "heating": "Heating",

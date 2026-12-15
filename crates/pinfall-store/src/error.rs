@@ -26,6 +26,14 @@ pub enum StoreError {
     #[error("快照内容损坏：{0}")]
     SnapshotCorrupt(String),
 
+    #[error("快照列与 JSON 不一致：{window} 的 {column} 列为 {stored}，JSON 为 {embedded}")]
+    SnapshotColumnMismatch {
+        window: String,
+        column: &'static str,
+        stored: String,
+        embedded: String,
+    },
+
     #[error("文档内容损坏：{0}")]
     DocumentCorrupt(String),
 

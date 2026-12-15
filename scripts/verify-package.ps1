@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Zip,
     [Parameter(Mandatory = $true)][string]$Work,
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
-    [string]$ExpectedBuildDigest = '98e62041d4cb946cfdd01d46679f70349aaf554ad60059d8c08dc937847bc861'
+    [string]$ExpectedBuildDigest = 'bd5368e80e4ce85f29d285dedfa96348ff527e8a93524c6c21c1478cd15fa0ad'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -127,8 +127,12 @@ try {
     }
     $heatfieldPath = Join-Path $smoke 'data/out/pinfall-day-20261210-heatfield.json'
     $field = Get-Content -LiteralPath $heatfieldPath -Raw | ConvertFrom-Json
-    if ($field.schema -ne 2 -or $field.algo_version -ne 'heat-0.3.0+geo-0.2.0+kw-0.2.0') {
+    if ($field.schema -ne 3 -or $field.algo_version -ne 'heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0') {
         throw "Unexpected exported HeatField version: $($field.algo_version)"
+    }
+    if ($null -eq $field.provenance -or $null -eq $field.cells[0].raw_score -or
+        $null -eq $field.cells[0].baseline.state_basis) {
+        throw 'Exported HeatField is missing v3 provenance, raw_score or baseline evidence.'
     }
     $exportFiles = @(Get-ChildItem -LiteralPath (Join-Path $smoke 'data/out') -File)
     if ($exportFiles.Count -ne 4) { throw "Expected four exports, found $($exportFiles.Count)" }

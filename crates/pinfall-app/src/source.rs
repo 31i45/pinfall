@@ -14,7 +14,7 @@ use pinfall_types::{Granularity, GridAsset, HeatField, HeatFieldSource, Window, 
 
 use crate::error::AppError;
 
-const SAMPLE_JSON: &str = include_str!("../../../fixtures/heatfield.sample.json");
+const SAMPLE_JSON: &str = include_str!("../../../fixtures/heatfield.v3.sample.json");
 
 /// 本地库能力：两窗口对比与导出。
 ///

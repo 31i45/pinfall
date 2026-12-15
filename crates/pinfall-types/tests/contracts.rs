@@ -109,6 +109,14 @@ fn v3_snapshot_requires_provenance_and_evidence() {
 }
 
 #[test]
+fn unknown_normalization_is_rejected() {
+    let mut value: serde_json::Value = serde_json::from_str(V3_SAMPLE).expect("夹具可解析");
+    value["provenance"]["normalization"] = serde_json::Value::from("median");
+    let error = serde_json::from_value::<HeatField>(value).expect_err("未知归一化类型必须拒绝");
+    assert!(error.to_string().contains("median"), "{error}");
+}
+
+#[test]
 fn excessive_json_precision_is_rejected_before_narrowing() {
     let raw = V3_SAMPLE;
     for invalid in [0.423_456, 0.420_000_001] {

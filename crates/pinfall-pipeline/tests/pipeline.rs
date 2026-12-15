@@ -271,6 +271,7 @@ fn single_steps_do_not_run_missing_stages() {
         docs: Vec::new(),
         keywords: KeywordSet::empty(window),
         baseline: Baseline::default(),
+        provenance: pinfall_types::ProvenanceInput::default(),
     };
     assert!(matches!(
         pipeline.heat(&input, &HeatConfig::load_embedded().expect("配置合法")),

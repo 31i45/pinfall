@@ -186,6 +186,8 @@ pub struct TrendLabels {
 pub struct StateLabels {
     /// 基线不足。
     pub unknown: String,
+    /// 首次出现。
+    pub new: String,
     /// 新爆发。
     pub erupting: String,
     /// 持续。
@@ -363,6 +365,7 @@ impl Labels {
     pub fn state(&self, state: HotState) -> &str {
         match state {
             HotState::Unknown => &self.state.unknown,
+            HotState::New => &self.state.new,
             HotState::Erupting => &self.state.erupting,
             HotState::Sustained => &self.state.sustained,
             HotState::Heating => &self.state.heating,

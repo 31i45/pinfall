@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         map.dots().len()
     );
 
-    let heat_path = root.join("fixtures/heatfield.sample.json");
+    let heat_path = root.join("fixtures/heatfield.v3.sample.json");
     let heat_json = std::fs::read_to_string(&heat_path)?;
     let field: HeatField = serde_json::from_str(&heat_json)?;
     field.validate()?;

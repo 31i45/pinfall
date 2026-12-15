@@ -61,10 +61,11 @@ pub enum StateBasis {
 }
 
 /// 窗口内归一化方式；快照必须记录实际使用的类型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Normalization {
     /// 窗口内 min-max。
+    #[default]
     #[serde(rename = "minmax")]
     MinMax,
     /// 窗口内平均秩（并列取平均秩）。
@@ -134,12 +135,6 @@ pub struct Provenance {
     pub min_history_windows: u32,
     /// 当前基线窗口数是否足以达到 `sustained_windows`；false 表示 `Sustained` 不可达。
     pub sustained_windows_reachable: bool,
-}
-
-impl Default for Normalization {
-    fn default() -> Self {
-        Self::MinMax
-    }
 }
 
 /// 流水线交给热度引擎的、无法从文档自身推导的输入计数。
@@ -624,8 +619,18 @@ fn check_provenance(provenance: &Provenance, cells: &[HeatCell]) -> Result<()> {
 
 /// 逐地点基线证据的自洽校验。
 fn check_cell_baseline(baseline: &CellBaseline, velocity_z: f32) -> Result<()> {
-    check_range("baseline.mean_coverage", baseline.mean_coverage, 0.0, f32::MAX)?;
-    check_range("baseline.std_coverage", baseline.std_coverage, 0.0, f32::MAX)?;
+    check_range(
+        "baseline.mean_coverage",
+        baseline.mean_coverage,
+        0.0,
+        f32::MAX,
+    )?;
+    check_range(
+        "baseline.std_coverage",
+        baseline.std_coverage,
+        0.0,
+        f32::MAX,
+    )?;
     if baseline.zero_windows > baseline.windows {
         return Err(Error::InvalidConfig(
             "baseline.zero_windows 不得超过 windows".to_owned(),
@@ -633,12 +638,8 @@ fn check_cell_baseline(baseline: &CellBaseline, velocity_z: f32) -> Result<()> {
     }
     let consistent = match baseline.state_basis {
         StateBasis::NoBaseline => baseline.windows == 0 && baseline.zero_windows == 0,
-        StateBasis::NoHistory => {
-            baseline.windows > 0 && baseline.zero_windows == baseline.windows
-        }
-        StateBasis::ThinHistory => {
-            baseline.windows > 0 && baseline.zero_windows < baseline.windows
-        }
+        StateBasis::NoHistory => baseline.windows > 0 && baseline.zero_windows == baseline.windows,
+        StateBasis::ThinHistory => baseline.windows > 0 && baseline.zero_windows < baseline.windows,
         StateBasis::Statistical => {
             baseline.windows > 0
                 && baseline.zero_windows < baseline.windows
@@ -653,10 +654,7 @@ fn check_cell_baseline(baseline: &CellBaseline, velocity_z: f32) -> Result<()> {
     if !consistent {
         return Err(Error::InvalidConfig(format!(
             "baseline.state_basis={:?} 与 windows={} zero_windows={} std={} 矛盾",
-            baseline.state_basis,
-            baseline.windows,
-            baseline.zero_windows,
-            baseline.std_coverage
+            baseline.state_basis, baseline.windows, baseline.zero_windows, baseline.std_coverage
         )));
     }
     if baseline.std_coverage > 0.0 && baseline.z_saturated {
@@ -911,7 +909,9 @@ mod tests {
 
         let mut item = cell(place, "Japan", 0.5);
         item.baseline = CellBaseline::empty();
-        let error = field_with(vec![item]).validate().expect_err("无证据的单元必须自洽");
+        let error = field_with(vec![item])
+            .validate()
+            .expect_err("无证据的单元必须自洽");
         // NoBaseline 与 windows=0 自洽；但 z 与零方差饱和规则不一致时仍要失败。
         assert!(error.to_string().contains("z_saturated"), "{error}");
     }

@@ -198,9 +198,26 @@ mod tests {
             .expect("固定时刻");
         HeatField {
             schema: HeatField::SCHEMA,
-            algo_version: "heat-0.3.0+geo-0.2.0+kw-0.2.0".to_owned(),
+            algo_version: "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0".to_owned(),
             window: Window::ending_at(end, Granularity::Day).expect("合法窗口"),
             generated_at: Utc::now(),
+            provenance: pinfall_types::Provenance {
+                input_documents: 10,
+                publishers: 3,
+                unanchored_documents: 0,
+                deduplicated_documents: 0,
+                gdelt_batches_observed: 0,
+                gdelt_batches_expected: None,
+                normalization: pinfall_types::Normalization::MinMax,
+                time_quality: pinfall_types::TimeQualityDistribution {
+                    precisely_published: 10,
+                    day_only: 0,
+                    batch_only: 0,
+                },
+                baseline_windows: 28,
+                min_history_windows: 14,
+                sustained_windows_reachable: true,
+            },
             cells: vec![HeatCell {
                 place: PlaceId::City(CityId::new(id).expect("合法城市")),
                 name_en: String::from("Tokyo"),
@@ -208,6 +225,7 @@ mod tests {
                 lat,
                 lon,
                 heat,
+                raw_score: 10.0,
                 breakdown: Breakdown {
                     coverage: 0.5,
                     sources: 0.5,
@@ -219,6 +237,15 @@ mod tests {
                     velocity_z: 1.0,
                     concentration_raw: 0.3,
                 },
+                baseline: pinfall_types::CellBaseline {
+                    windows: 28,
+                    zero_windows: 0,
+                    mean_coverage: 10.0,
+                    std_coverage: 1.0,
+                    state_basis: pinfall_types::StateBasis::Statistical,
+                    z_saturated: false,
+                },
+                degenerate_components: Vec::new(),
                 top_keywords: Vec::new(),
                 state,
                 trend: Trend::Up,

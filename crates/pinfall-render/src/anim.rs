@@ -253,7 +253,7 @@ fn sample_simple(hotspot: &Hotspot, motion: Motion, elapsed: f32) -> DotSample {
                 trail: false,
             }
         }
-        HotState::Unknown | HotState::Sustained | HotState::Migrated => DotSample {
+        HotState::Unknown | HotState::New | HotState::Sustained | HotState::Migrated => DotSample {
             dot: hotspot.dot,
             alpha: steady_alpha,
             scale: steady_scale,
@@ -309,7 +309,8 @@ mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
     use pinfall_types::{
-        Breakdown, CityId, GRID_VERSION, Granularity, GridAsset, GridLevel, Projection, Window,
+        Breakdown, CellBaseline, CityId, GRID_VERSION, Granularity, GridAsset, GridLevel,
+        Normalization, Projection, Provenance, StateBasis, TimeQualityDistribution, Window,
     };
 
     fn window() -> Window {
@@ -357,7 +358,17 @@ mod tests {
             lat,
             lon,
             heat,
+            raw_score: 10.0,
             breakdown: breakdown(),
+            baseline: CellBaseline {
+                windows: 28,
+                zero_windows: 0,
+                mean_coverage: 10.0,
+                std_coverage: 1.0,
+                state_basis: StateBasis::Statistical,
+                z_saturated: false,
+            },
+            degenerate_components: Vec::new(),
             top_keywords: Vec::new(),
             state,
             trend: Trend::Up,
@@ -366,12 +377,33 @@ mod tests {
         }
     }
 
+    fn provenance() -> Provenance {
+        Provenance {
+            input_documents: 10,
+            publishers: 3,
+            unanchored_documents: 0,
+            deduplicated_documents: 0,
+            gdelt_batches_observed: 0,
+            gdelt_batches_expected: None,
+            normalization: Normalization::MinMax,
+            time_quality: TimeQualityDistribution {
+                precisely_published: 10,
+                day_only: 0,
+                batch_only: 0,
+            },
+            baseline_windows: 28,
+            min_history_windows: 14,
+            sustained_windows_reachable: true,
+        }
+    }
+
     fn field(cells: Vec<HeatCell>) -> HeatField {
         let mut field = HeatField {
             schema: HeatField::SCHEMA,
-            algo_version: "heat-0.3.0+geo-0.2.0+kw-0.2.0".to_owned(),
+            algo_version: "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0".to_owned(),
             window: window(),
             generated_at: Utc::now(),
+            provenance: provenance(),
             cells,
             keywords: Vec::new(),
         };

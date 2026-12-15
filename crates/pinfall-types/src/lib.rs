@@ -28,8 +28,8 @@ pub use canonical::{
     to_canonical_json_pretty,
 };
 pub use config::{
-    CONFIG_SCHEMA, GranularityWindows, HeatConfig, HeatWeights, KeywordConfig,
-    NormalizationConfig, StateThresholds,
+    CONFIG_SCHEMA, GranularityWindows, HeatConfig, HeatWeights, KeywordConfig, NormalizationConfig,
+    StateThresholds,
 };
 pub use coverage::{GDELT_BATCH_MINUTES, GDELT_SOURCE_PREFIX, WindowCoverage};
 pub use error::{Error, Result};

@@ -113,7 +113,7 @@ window=2026-12-10T00:00:00+00:00..2026-12-11T00:00:00+00:00 docs=6 cells=3 keywo
 | 参数 | 说明 |
 |---|---|
 | `--window <spec>` | 窗口表达式，见第 4 节 |
-| `--format heatfield` | 纯 HeatField v2 canonical JSON（缩进、键字典序、4 位小数），文件末尾一个换行 |
+| `--format heatfield` | 纯 HeatField v3 canonical JSON（缩进、键字典序、4 位小数），含 `provenance` 与逐单元 `raw_score`/`baseline`，文件末尾一个换行 |
 | `--format json` | JSON 包：HeatField + 算法版本/配置指纹/摘要 + 来源贡献 |
 | `--format csv` | 地点×关键词长表（UTF-8、逗号分隔、首行表头） |
 | `--format png` | 720×360 地图预览 |
@@ -341,7 +341,7 @@ snapshot-<granularity>-<YYYYMMDDTHHMMSS[.nnnnnnnnn]Z>-<YYYYMMDDTHHMMSS[.nnnnnnnn
 
 每个快照记录：
 
-- `algo_version`：当前为 `heat-0.3.0+geo-0.2.0+kw-0.2.0`，由 `AlgoVersion::current()` 生成；
+- `algo_version`：当前为 `heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0`（四段），由 `AlgoVersion::current()` 生成；
 - `config_hash`：`canonical_digest(&HeatConfig)`；
 - `digest`：canonical JSON 的 SHA256。
 
@@ -352,7 +352,7 @@ snapshot-<granularity>-<YYYYMMDDTHHMMSS[.nnnnnnnnn]Z>-<YYYYMMDDTHHMMSS[.nnnnnnnn
 2. `HeatFieldSource::load` 再校验 `algo_version` 与 `config_hash` 是否等于当前期望值，
    不符则明确报错，防止过期数据静默进入 UI。
 
-基线回溯（`build` 前装配 28 天基线）同样校验历史快照的版本与配置指纹；
+基线回溯（`build` 前按粒度装配 `baseline_windows`）同样校验历史快照的版本与配置指纹；
 混用不同算法版本或不同配置的历史会直接报错，而不是把不可比的数据悄悄平均。
 
 追溯方法：

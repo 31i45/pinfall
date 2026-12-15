@@ -416,7 +416,7 @@ fn run_build(db: &Path, args: BuildArgs) -> Result<(), CliError> {
         let window = resolve_build_window(&cassette, args.window.types(), args.end.as_deref())?;
         (cassette.pipeline(), window)
     };
-    let baseline = baseline_from_store(&store, &window, config.baseline_days)?;
+    let baseline = baseline_from_store(&store, &window, &config)?;
     let output = pipeline.build_and_store(
         &store,
         &window,
@@ -547,7 +547,7 @@ fn run_replay(db: &Path, args: ReplayArgs) -> Result<(), CliError> {
     };
     let config = HeatConfig::load_embedded()?;
     let pipeline = cassette.pipeline();
-    let baseline = baseline_from_store(&store, &fixture, config.baseline_days)?;
+    let baseline = baseline_from_store(&store, &fixture, &config)?;
     let output = pipeline.build_and_store(
         &store,
         &fixture,

@@ -92,9 +92,7 @@ mod tests {
         // 旧三段版本必须显式拒绝：v2 快照不能再被当作当前版本。
         assert!(AlgoVersion::parse("heat-0.3.0+geo-0.2.0+kw-0.2.0").is_err());
         assert!(AlgoVersion::parse("heat-0.2.0+geo-0.2.0").is_err());
-        assert!(
-            AlgoVersion::parse("heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0+extra-1").is_err()
-        );
+        assert!(AlgoVersion::parse("heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0+extra-1").is_err());
         assert!(AlgoVersion::parse("heat-0.4.0+kw-0.2.0+geo-0.2.0+src-0.1.0").is_err());
         assert!(AlgoVersion::parse("heat-+geo-0.2.0+kw-0.2.0+src-0.1.0").is_err());
         assert!(AlgoVersion::parse("heat-0.4.0+geo-0.2.0+kw-0.2.0+source-0.1.0").is_err());

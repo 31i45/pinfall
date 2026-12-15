@@ -55,7 +55,7 @@ fn top_level_modified(dir: &Path) -> BTreeMap<String, std::time::SystemTime> {
 }
 
 fn fixture_field() -> HeatField {
-    serde_json::from_str(include_str!("../../../fixtures/heatfield.sample.json"))
+    serde_json::from_str(include_str!("../../../fixtures/heatfield.v3.sample.json"))
         .expect("示例热度场必须合法")
 }
 
@@ -84,7 +84,7 @@ fn migrations_are_idempotent_and_reject_newer_databases() {
         let store = Store::open(&db).expect("首次打开");
         assert_eq!(
             store.settings().algo_version,
-            "heat-0.3.0+geo-0.2.0+kw-0.2.0"
+            "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0"
         );
     }
     Store::open(&db).expect("重复打开不应重复迁移");
@@ -479,6 +479,64 @@ fn snapshot_rejects_stale_algo_version_and_config_hash() {
         store.snapshot(&field.window),
         Err(StoreError::ConfigHashMismatch { .. })
     ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn snapshot_columns_must_match_the_embedded_json() {
+    let dir = temp_dir("snapshot-columns");
+    let db = dir.join("pinfall.sqlite");
+    let field = fixture_field();
+    {
+        let store = Store::open(&db).expect("打开存储");
+        store
+            .save_snapshot(&field, &SnapshotMeta::new(config_hash(), Vec::new()))
+            .expect("保存");
+    }
+
+    {
+        let conn = rusqlite::Connection::open(&db).expect("直连数据库");
+        conn.execute("UPDATE snapshots SET heatfield_schema = 2", [])
+            .expect("篡改 schema 列");
+    }
+    let store = Store::open(&db).expect("打开存储");
+    let error = store
+        .snapshot(&field.window)
+        .expect_err("列与 JSON 不符必须显式失败");
+    assert!(
+        matches!(
+            error,
+            StoreError::SnapshotColumnMismatch {
+                column: "heatfield_schema",
+                ..
+            }
+        ),
+        "{error}"
+    );
+    drop(store);
+
+    {
+        let conn = rusqlite::Connection::open(&db).expect("直连数据库");
+        conn.execute(
+            "UPDATE snapshots SET heatfield_schema = 3, generated_at = '2026-12-11T00:00:01.000000000Z'",
+            [],
+        )
+        .expect("篡改时间列");
+    }
+    let store = Store::open(&db).expect("打开存储");
+    let error = store
+        .snapshot(&field.window)
+        .expect_err("时间列与 JSON 不符必须显式失败");
+    assert!(
+        matches!(
+            error,
+            StoreError::SnapshotColumnMismatch {
+                column: "generated_at",
+                ..
+            }
+        ),
+        "{error}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

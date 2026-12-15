@@ -11,8 +11,9 @@ use pinfall_store::{
 };
 use pinfall_types::{
     AlgoVersion, AnchoredDocument, Baseline, Deduper, DocId, Granularity, HeatConfig, HeatEngine,
-    HeatField, HeatInput, KeywordExtractor, KeywordSet, NormalizedDocument, PlaceAnchorer, RawItem,
-    Result as ContractResult, Source, SourceId, Window, canonical_digest,
+    HeatField, HeatInput, KeywordExtractor, KeywordSet, NormalizedDocument, PlaceAnchorer,
+    ProvenanceInput, RawItem, Result as ContractResult, Source, SourceId, Window, WindowCoverage,
+    canonical_digest,
 };
 use tracing::{debug, warn};
 
@@ -64,6 +65,10 @@ pub struct BuildOutput {
     pub skipped_outside_window: u32,
     /// 因缺少发布时间而无法归属窗口的文档数。
     pub skipped_undated: u32,
+    /// 窗口内未锚定到任何地点、因此不产生热度单元的文档数。
+    pub unanchored_documents: u32,
+    /// 规范化阶段因 `DocId`/同发布者标题重复而丢弃的文档数。
+    pub deduplicated_documents: u32,
     /// 各来源贡献的文档数，按来源标识升序。
     pub source_counts: Vec<SourceCount>,
 }
@@ -389,10 +394,34 @@ impl Pipeline {
         keyword_history: &[AnchoredDocument],
         limit: usize,
     ) -> PipelineResult<BuildOutput> {
+        self.run_build(BuildRequest {
+            window,
+            config,
+            baseline,
+            stored,
+            keyword_history,
+            limit,
+            coverage: None,
+        })
+    }
+
+    /// 全量构建并附带窗口覆盖摘要（GDELT 批次证据）。
+    fn run_build(&self, request: BuildRequest<'_>) -> PipelineResult<BuildOutput> {
+        let BuildRequest {
+            window,
+            config,
+            baseline,
+            stored,
+            keyword_history,
+            limit,
+            coverage,
+        } = request;
         self.ensure_ready()?;
 
         let raw = self.collect_window(window, limit)?;
         let pairs = self.normalize_pairs(&raw)?;
+        let deduplicated_documents =
+            u32::try_from(raw.len().saturating_sub(pairs.len())).unwrap_or(u32::MAX);
         let normalized: Vec<NormalizedDocument> =
             pairs.iter().map(|(_, document)| document.clone()).collect();
         let anchored = self.anchor(&normalized)?;
@@ -431,6 +460,13 @@ impl Pipeline {
         }
 
         let documents = merge_with_stored(window, stored, fetched);
+        let unanchored_documents = u32::try_from(
+            documents
+                .iter()
+                .filter(|doc| doc.anchored.places.is_empty())
+                .count(),
+        )
+        .unwrap_or(u32::MAX);
 
         let anchored_docs: Vec<AnchoredDocument> = documents
             .iter()
@@ -453,6 +489,12 @@ impl Pipeline {
             docs: anchored_docs,
             keywords: keywords.clone(),
             baseline,
+            provenance: ProvenanceInput {
+                unanchored_documents,
+                deduplicated_documents,
+                gdelt_batches_observed: coverage.map_or(0, |value| value.gdelt_batches_observed),
+                gdelt_batches_expected: coverage.and_then(|value| value.gdelt_batches_expected),
+            },
         };
         let field = self.heat(&input, config)?;
 
@@ -482,6 +524,8 @@ impl Pipeline {
             raw_count: raw.len(),
             skipped_outside_window,
             skipped_undated,
+            unanchored_documents,
+            deduplicated_documents,
             source_counts,
         })
     }
@@ -522,7 +566,15 @@ impl Pipeline {
                     "窗口覆盖不完整：快照只统计已采集到的文档"
                 );
             }
-            let output = self.build(window, config, baseline, &stored, &keyword_history, limit)?;
+            let output = self.run_build(BuildRequest {
+                window,
+                config,
+                baseline,
+                stored: &stored,
+                keyword_history: &keyword_history,
+                limit,
+                coverage: Some(&coverage),
+            })?;
             let inputs = output.document_inputs();
             let meta = SnapshotMeta::new(canonical_digest(config)?, output.source_counts.clone());
             store.save_build(
@@ -550,6 +602,17 @@ impl Pipeline {
             },
         }
     }
+}
+
+/// 一次全量构建的完整参数；`coverage` 只有落库路径才带 GDELT 批次证据。
+struct BuildRequest<'a> {
+    window: &'a Window,
+    config: &'a HeatConfig,
+    baseline: Baseline,
+    stored: &'a [StoredDocument],
+    keyword_history: &'a [AnchoredDocument],
+    limit: usize,
+    coverage: Option<&'a WindowCoverage>,
 }
 
 /// 合并库内同窗口文档与本次抓取文档。

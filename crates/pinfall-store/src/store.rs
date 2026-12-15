@@ -33,7 +33,7 @@ use crate::model::{
 /// 打开存储时使用的算法版本与配置指纹；读取快照时用于显式校验。
 #[derive(Debug, Clone)]
 pub struct StoreSettings {
-    /// 期望的算法版本组合，例如 `heat-0.3.0+geo-0.2.0+kw-0.2.0`。
+    /// 期望的算法版本组合，例如 `heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0`。
     pub algo_version: String,
     /// 期望的热度配置 canonical 摘要。
     pub config_hash: String,
@@ -765,11 +765,15 @@ impl Store {
     }
 
     /// 只按窗口读取快照内容，不校验版本/指纹；仅供本层组合查询内部使用。
+    ///
+    /// `heatfield_schema` 与 `generated_at` 两列此前只写不读，现在与 JSON 断言一致：
+    /// 不一致说明库内索引与 canonical 内容已经分叉，必须显式失败而不是相信任意一侧。
     fn snapshot_unchecked(&self, window: &Window) -> StoreResult<StoredSnapshot> {
         let conn = self.connection()?;
         let row = conn
             .query_row(
-                "SELECT algo_version, config_hash, digest, canonical_json, stored_at\n\
+                "SELECT algo_version, config_hash, heatfield_schema, generated_at, digest, \
+                 canonical_json, stored_at\n\
                  FROM snapshots WHERE window_start = ?1 AND window_end = ?2 AND granularity = ?3",
                 params![
                     timestamp(window.start_utc),
@@ -780,20 +784,48 @@ impl Store {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(2)?,
                         row.get::<_, String>(3)?,
                         row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, String>(6)?,
                     ))
                 },
             )
             .optional()?;
 
-        let Some((algo_version, config_hash, digest, canonical, stored_at)) = row else {
+        let Some((
+            algo_version,
+            config_hash,
+            heatfield_schema,
+            generated_at,
+            digest,
+            canonical,
+            stored_at,
+        )) = row
+        else {
             return Err(StoreError::SnapshotMissing(window_token(window)));
         };
 
         let field: HeatField = serde_json::from_str(&canonical)?;
         field.validate()?;
+        if i64::from(field.schema) != heatfield_schema {
+            return Err(StoreError::SnapshotColumnMismatch {
+                window: window_token(window),
+                column: "heatfield_schema",
+                stored: heatfield_schema.to_string(),
+                embedded: field.schema.to_string(),
+            });
+        }
+        let embedded_generated_at = timestamp(field.generated_at);
+        if embedded_generated_at != generated_at {
+            return Err(StoreError::SnapshotColumnMismatch {
+                window: window_token(window),
+                column: "generated_at",
+                stored: generated_at,
+                embedded: embedded_generated_at,
+            });
+        }
         let recomputed = to_canonical_json(&field)?;
         if recomputed != canonical {
             return Err(StoreError::SnapshotCorrupt(format!(

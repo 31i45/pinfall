@@ -41,6 +41,7 @@
   },
   "state": {
     "unknown": "基线不足",
+    "new": "首次出现",
     "erupting": "新爆发",
     "sustained": "持续",
     "heating": "升温",

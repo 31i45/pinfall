@@ -22,7 +22,7 @@ mod render;
 /// 导出格式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportFormat {
-    /// 纯 HeatField v2 canonical JSON（缩进版）。
+    /// 纯 HeatField v3 canonical JSON（缩进版）。
     Heatfield,
     /// 包含快照元信息、来源贡献的 JSON 包（紧凑 canonical）。
     Json,
@@ -304,6 +304,7 @@ fn push_cell_columns(row: &mut Vec<String>, cell: &HeatCell) {
 fn hot_state_slug(state: HotState) -> &'static str {
     match state {
         HotState::Unknown => "unknown",
+        HotState::New => "new",
         HotState::Erupting => "erupting",
         HotState::Sustained => "sustained",
         HotState::Heating => "heating",
@@ -346,7 +347,7 @@ mod tests {
 
     fn sample_field() -> HeatField {
         let field: HeatField =
-            serde_json::from_str(include_str!("../../../fixtures/heatfield.sample.json"))
+            serde_json::from_str(include_str!("../../../fixtures/heatfield.v3.sample.json"))
                 .expect("内嵌样例合法");
         field.validate().expect("样例通过契约校验");
         field
@@ -426,6 +427,18 @@ mod tests {
             serde_json::json!(snapshot.algo_version)
         );
         assert!(bundle["heatfield"].is_object(), "必须内嵌完整 HeatField");
+        assert!(
+            bundle["heatfield"]["provenance"].is_object(),
+            "v3 包必须带 provenance"
+        );
+        assert!(
+            bundle["heatfield"]["cells"][0]["raw_score"].is_number(),
+            "v3 单元必须带 raw_score"
+        );
+        assert!(
+            bundle["heatfield"]["cells"][0]["baseline"]["state_basis"].is_string(),
+            "v3 单元必须带基线证据"
+        );
         assert!(bundle["sources"].is_array(), "必须给出来源贡献");
         assert!(bundle["exported_at"].is_string());
         // 紧凑 canonical：解析后重新序列化必须与文件字节一致（去掉结尾换行）。

@@ -25,8 +25,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use pinfall_types::{
     AlgoVersion, Baseline, Breakdown, CellBaseline, ComponentKey, Error, HeatCell, HeatConfig,
     HeatEngine, HeatField, HeatInput, HotState, Normalization, PlaceBaseline, PlaceId, Provenance,
-    ProvenanceInput, PublisherId, Result, SCHEMA_VERSION, StateBasis, StateThresholds,
-    TimeQualityDistribution, TimeQuality, Trend, Window, quantize, sort_cells,
+    ProvenanceInput, PublisherId, Result, SCHEMA_VERSION, StateBasis, StateThresholds, TimeQuality,
+    TimeQualityDistribution, Trend, Window, quantize, sort_cells,
 };
 
 use crate::state;
@@ -60,11 +60,17 @@ pub fn compute(input: &HeatInput, config: &HeatConfig) -> Result<HeatField> {
     let rows = finalize_rows(&input.baseline, places, &config.state, min_history);
 
     let coverage_norm = normalize(
-        &rows.iter().map(|row| f64::from(row.coverage)).collect::<Vec<_>>(),
+        &rows
+            .iter()
+            .map(|row| f64::from(row.coverage))
+            .collect::<Vec<_>>(),
         kind,
     );
     let sources_norm = normalize(
-        &rows.iter().map(|row| f64::from(row.sources)).collect::<Vec<_>>(),
+        &rows
+            .iter()
+            .map(|row| f64::from(row.sources))
+            .collect::<Vec<_>>(),
         kind,
     );
 
@@ -341,7 +347,8 @@ fn finalize_rows(
                 (top_source_run as f64 / f64::from(acc.doc_count)) as f32
             };
             let stats = baseline.stat(&place);
-            let (velocity_z, evidence) = baseline_evidence(stats.as_ref(), acc.doc_count, thresholds, min_history);
+            let (velocity_z, evidence) =
+                baseline_evidence(stats.as_ref(), acc.doc_count, thresholds, min_history);
             RawRow {
                 velocity_z,
                 baseline: evidence,
@@ -438,7 +445,12 @@ fn normalize(values: &[f64], kind: Normalization) -> Vec<f32> {
     match kind {
         Normalization::MinMax => min_max(values),
         Normalization::Rank => rank(values),
-        Normalization::Log => min_max(&values.iter().map(|value| (1.0 + value).ln()).collect::<Vec<_>>()),
+        Normalization::Log => min_max(
+            &values
+                .iter()
+                .map(|value| (1.0 + value).ln())
+                .collect::<Vec<_>>(),
+        ),
     }
 }
 
@@ -635,16 +647,8 @@ mod tests {
         let config = HeatConfig::load_embedded().expect("内嵌配置合法");
         let input = input_with(
             vec![
-                doc(
-                    "https://news.example.com/a",
-                    Some("example.com"),
-                    place(),
-                ),
-                doc(
-                    "https://www.example.com/b",
-                    Some("example.com"),
-                    place(),
-                ),
+                doc("https://news.example.com/a", Some("example.com"), place()),
+                doc("https://www.example.com/b", Some("example.com"), place()),
             ],
             Baseline::default(),
         );
@@ -665,7 +669,10 @@ mod tests {
             Baseline::default(),
         );
         let field = compute(&input, &config).expect("计算成功");
-        assert_eq!(field.cell(&place()).expect("地点存在").independent_sources, 1);
+        assert_eq!(
+            field.cell(&place()).expect("地点存在").independent_sources,
+            1
+        );
     }
 
     #[test]
@@ -685,7 +692,10 @@ mod tests {
         assert_eq!(z, thresholds.erupt_z);
         assert!(evidence.z_saturated);
         assert_eq!(evidence.state_basis, StateBasis::EventOnly);
-        assert_eq!(baseline_evidence(Some(&flat), 0, &thresholds, 14).0, thresholds.fade_z);
+        assert_eq!(
+            baseline_evidence(Some(&flat), 0, &thresholds, 14).0,
+            thresholds.fade_z
+        );
         let (z, evidence) = baseline_evidence(Some(&flat), 10, &thresholds, 14);
         assert_eq!(z, 0.0);
         assert!(!evidence.z_saturated);
@@ -729,9 +739,7 @@ mod tests {
         let cell = field.cell(&place()).expect("地点存在");
         assert_eq!(cell.raw_score, 2.0);
         assert_eq!(cell.heat, 1.0);
-        assert!(cell
-            .degenerate_components
-            .contains(&ComponentKey::Coverage));
+        assert!(cell.degenerate_components.contains(&ComponentKey::Coverage));
     }
 
     #[test]
