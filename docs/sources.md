@@ -72,13 +72,13 @@ M6.2 的排序原则（与 M6.1 一致，写进断言避免漂移）：
 | `xinhua.world` | 新华网英文国际 | RSS 2.0 | `https://www.xinhuanet.com/english/rss/worldrss.xml` | en | 中国 | 公开 RSS，仅取元数据 | HTTP 200，20 条 `<item>`（2026-12-12） | app + full | **PASS**（2026-12-12） |
 | `cgtn.world` | CGTN World | RSS 2.0 | `https://www.cgtn.com/subscribe/rss/section/world.xml` | en | 中国 | 公开 RSS，仅取元数据 | HTTP 200，50 条 `<item>`（2026-12-12） | app + full | **PASS**（2026-12-12） |
 | `thenational.ae` | The National（阿联酋） | RSS 2.0 | `https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml` | en | 阿联酋 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
-| `africanews` | Africanews | RSS 2.0 | `https://www.africanews.com/feed/rss` | en | 泛非 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
+| `africanews` | Africanews | RSS 2.0 | `https://www.africanews.com/feed/rss` | en | 泛非 | 公开 RSS，仅取元数据 | HTTP 200，`application/xhtml+xml` 但正文是 RSS，50 条 `<item>`（2026-12-15） | app + full | **PASS**（2026-12-15） |
 | `arstechnica` | Ars Technica | RSS 2.0 | `https://feeds.arstechnica.com/arstechnica/index` | en | 美国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | app + full | **未复测**（审计判定可达，2026-12-15） |
 | `xinhua.zh` | 新华网时政 | RSS 2.0 | `https://www.xinhuanet.com/politics/news_politics.xml` | zh | 中国 | 公开 RSS，仅取元数据 | HTTP 200，300 条 `<item>`（2026-12-12） | full | **PASS**（2026-12-12） |
 | `globaltimes.world` | 环球时报英文 | RSS 2.0 | `https://www.globaltimes.cn/rss/outbrain.xml` | en | 中国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `euronews.world` | Euronews World | RSS 2.0 | `https://www.euronews.com/rss?level=theme&name=news` | en | 欧洲（法国） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `politico.eu` | Politico Europe | RSS 2.0 | `https://www.politico.eu/feed/` | en | 欧盟 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
-| `euobserver.world` | EUobserver | RSS 2.0 | `https://euobserver.com/feed/` | en | 欧盟（比利时） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `euobserver.world` | EUobserver | RSS 2.0 | `https://euobserver.com/feed/` | en | 欧盟（比利时） | 公开 RSS，仅取元数据 | HTTP 200，`application/rss+xml`，20 条 `<item>`（2026-12-15） | full | **PASS**（2026-12-15） |
 | `japantimes` | The Japan Times | RSS 2.0 | `https://www.japantimes.co.jp/feed/` | en | 日本 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `focustaiwan` | Focus Taiwan | RSS 2.0 | `https://focustaiwan.tw/rss/` | en | 中国台湾 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `straitstimes` | The Straits Times World | RSS 2.0 | `https://www.straitstimes.com/news/world/rss.xml` | en | 新加坡 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
@@ -92,16 +92,17 @@ M6.2 的排序原则（与 M6.1 一致，写进断言避免漂移）：
 | `wired` | WIRED | RSS 2.0 | `https://www.wired.com/feed/rss` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `technologyreview` | MIT Technology Review | RSS 2.0 | `https://www.technologyreview.com/feed/` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `ieee.spectrum` | IEEE Spectrum | RSS 2.0 | `https://spectrum.ieee.org/feeds/feed.rss` | en | 美国 | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
-| `science` | Science News | RSS 1.0（RDF） | `https://www.science.org/rss/news_current.xml` | en | 美国 | 公开 RSS（正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
-| `nature` | Nature | RSS 1.0（RDF） | `https://www.nature.com/nature.rss` | en | 英国 | 公开 RSS（正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
+| `science` | Science News | RSS 1.0（RDF） | `https://www.science.org/rss/news_current.xml` | en | 美国 | 公开 RSS（正文付费） | HTTP 200，`application/xml`，RDF 根，10 条 `<item>`（2026-12-15） | full | **PASS**（2026-12-15，但 `dc:date` 带换行导致时间降级，见 §8 第 16 条） |
+| `nature` | Nature | RSS 1.0（RDF） | `https://www.nature.com/nature.rss` | en | 英国 | 公开 RSS（正文付费） | HTTP 200，`application/rss+xml`，RDF 根，75 条 `<item>`（2026-12-15） | full | **PASS**（2026-12-15） |
 | `stat` | STAT News | RSS 2.0 | `https://www.statnews.com/feed/` | en | 美国 | 公开 RSS（部分正文付费） | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `who.news` | WHO News | RSS 2.0 | `https://www.who.int/rss-feeds/news-english.xml` | en | 国际（WHO） | 公开 RSS，仅取元数据 | 公开 RSS；未复测 | full | **未复测**（审计判定可达，2026-12-15） |
 | `gdelt.gkg` | GDELT GKG | GDELT 15 分钟批次 | `https://data.gdeltproject.org/gdeltv2/lastupdate.txt` | — | 国际 | GDELT 开放数据（可自由使用，需署名 GDELT Project） | HTTP 200（319 字节清单，2026-12-12） | full | **PASS**（2026-12-12） |
 
 覆盖口径：内置 43 个源 = 42 个 RSS（3 个中文 + 39 个英文/国际）+ 1 个开放数据源；
-其中 **9 个有 2026-12-12 实测 PASS**（人民网、中国新闻网、新华网英文、新华网时政、CGTN、
-NPR、France 24、UN News、GDELT），**5 个 FAIL 但保留**（BBC、Guardian、Al Jazeera、DW、
-NYT：按重要性判断留在清单内，运行期 partial 跳过并记录），**其余 29 个未复测**
+其中 **13 个有实测 PASS**（2026-12-12：人民网、中国新闻网、新华网英文、新华网时政、CGTN、
+NPR、France 24、UN News、GDELT；2026-12-15：euobserver、science、nature、africanews），
+**5 个 FAIL 但保留**（BBC、Guardian、Al Jazeera、DW、
+NYT：按重要性判断留在清单内，运行期 partial 跳过并记录），**其余 25 个未复测**
 （只有来源审计记录，不代表已经联网验收）。
 
 **源的存在性与网络可达性分开判断**：当前环境拿不到的来源照常留在清单里，运行期由
@@ -394,7 +395,8 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 | `rss/people-world.xml` | `https://www.people.com.cn/rss/world.xml` | 保留 `<channel>` 头与前 4 条 `<item>`，仍是合法 RSS |
 | `atom/ruanyifeng-atom.xml` | `https://www.ruanyifeng.com/blog/atom.xml` | 保留全部 3 条 `<entry>` |
 | `gdelt/20261211090000.gkg.csv` | GDELT `20261211090000.gkg.csv.zip` | 解压后取前 6 条记录，制表符与 27 列原样 |
-| `rss1/nature.rss` | `science.org` / `nature.com` 的 RSS 1.0（RDF）形态 | **手工构造的最小 RDF 样本，不是真实录制**（无出网条件）；含 3 个 item，覆盖 `dc:date` 与缺日期两种 |
+| `rss1/science.rdf` | `https://www.science.org/rss/news_current.xml` | **2026-12-15 真实响应**，裁到前 3 条 `<item>`；RDF 根与 `dc:date` 原样（含元素内换行） |
+| `rss/africanews.xml` | `https://www.africanews.com/feed/rss` | **2026-12-15 真实响应**，裁到前 3 条 `<item>`；响应头是 `application/xhtml+xml`，正文是 RSS 2.0 |
 | `sources.example.json` | — | 默认可用的公开源清单（43 源） |
 | `sources.app.json` | — | 桌面快速子集（20 源，app ⊂ full） |
 
@@ -450,10 +452,11 @@ cargo test -p pinfall-ingest --locked
 `budget_leaves_a_window_after_the_collect_deadline`。
 
 格式覆盖在 `crates/pinfall-ingest/src/rss.rs` 的单元测试里：
-`rdf_root_feed_is_parsed_with_entries`（RSS 1.0/RDF，用 `rss1/nature.rss` 夹具，
-断言 `FeedType::RSS1` 与 `dc:date`）、`rdf_item_without_link_is_dropped_by_feed_rs`
-（feed-rs 的已知限制）、`content_type_is_not_part_of_the_parse_path`
-（africanews 的 `application/xhtml+xml` 头不影响解析）。
+`rdf_root_feed_is_parsed_with_entries`（RSS 1.0/RDF，用真实样本 `rss1/science.rdf`，
+断言 `FeedType::RSS1`、条目数与当前 `dc:date` 的时间质量）、
+`rdf_item_without_link_is_dropped_by_feed_rs`（feed-rs 的已知限制）、
+`content_type_is_not_part_of_the_parse_path`（africanews 的真实
+`application/xhtml+xml` 响应照常按 RSS 解析）。
 
 回放缺路由是硬错误（`IngestError::MissingReplay`），不会自动回落到真实网络。
 
@@ -556,8 +559,9 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
    DW / NYT 在当前环境不可达但**保留在清单内**（partial 跳过并记录状态，见 §2.1/§2.2）；
    Reuters 公开 RSS 已下线，AP 无公开 RSS；29 个源在本轮沙箱**未复测**，只有来源审计记录。
    覆盖证据逐条记在 §2，缺口记在 §2.2，不要用「内置多个源」推导成「主流媒体齐全」。
-7. **可达性有期限**：§2 的可达性列是 2026-12-12 的单次实测（其余为 2026-12-15 来源审计
-   判定，标注「未复测」），媒体会改地址、会封 UA。
+7. **可达性有期限**：§2 的可达性列是单次实测（2026-12-12 一批；2026-12-15 除来源审计外，
+   还真实采样了 euobserver / science / nature / africanews / xinhua.zh 这 5 个源，
+   见 §8 第 12–15 条），其余仍是来源审计判定并标注「未复测」。媒体会改地址、会封 UA。
    维护方式：跑 §7.3 的逐源联网验收，把新的 id/URL/PASS-FAIL/HTTP 状态回写到 §2。
 8. **超时是按预设而非按源分档**：`timeout_secs` 是整份配置的单一值。M6.2 把 full 从 5 秒
    抬到 10 秒（GDELT 的 15 分钟 zip 比 RSS 大得多），app 仍是 5 秒。按源分档超时需要 schema
@@ -591,32 +595,51 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
     app 版 20 源 / 4 路 **25.92 秒**、full 版 43 源 / 8 路 **31.18 秒**，两次都因全部来源
     失败而以退出码 1 结束（符合「一个都没完成必须报错」）。真实网络下的 DNS、TLS、媒体站
     慢响应与 20MB 级 GDELT zip 不在此测量范围内，仍需真机压测。
-12. **`science` / `nature` 是 RSS 1.0（RDF），已实测可解析（M6.4）**：`feed-rs` 3.1.0 按
-    XML 根元素 `RDF` 分发到 RSS 1.0 解析器（`parser/mod.rs` 的 `("RDF", _)` 分支），
-    `crates/pinfall-ingest/src/rss.rs` 的 `rdf_root_feed_is_parsed_with_entries` 用
-    `fixtures/ingest/rss1/nature.rss`（**手工最小样本，不是真实录制**）断言：
-    `FeedType::RSS1`、3 个 item、`dc:date` 进 `published_at`、缺日期条目降级为 `BatchOnly`、
-    两个源地址（science / nature）走同一条 ingest 路径。
-    **已知限制**：RSS 1.0 的 item 若只有 `rdf:about` 而没有 `<link>`，`feed-rs` 会直接丢弃
-    该条目（`rdf_item_without_link_is_dropped_by_feed_rs` 锁住此行为），该来源会以 0 条
-    参与 partial 构建而不是报错。若真实源命中这一形态，最小修复是给 `RssSource` 增加
-    「条目缺链接时用 `rdf:about` 兜底」的预扫描解析（需要自带一层 RDF 解析，不能只靠
-    `feed-rs`）；本轮**没有**这样做，因为两个真实响应的实际形态尚未在本环境复测。
-    两个源都**保留在 full 清单里**，不因格式或不可达删除。
-13. **解析不按 `Content-Type` 分支（M6.4）**：`Transport::get` 只返回字节、不返回响应头，
-    `feed_rs::parser::parse(bytes)` 只按根元素判定，所以 africanews 的
-    `application/xhtml+xml` + RSS 正文照常解析。`content_type_is_not_part_of_the_parse_path`
-    用 `StaticTransport` 锁住这条路径；真实的响应头**未复测**（沙箱无出网条件）。
-14. **`xinhua.zh` 实测约 300 条，`max_items_per_source=200` 会截断（M6.4 决定：保留 200）**：
-    这是**配置上限**，不是解析失败。保留 200 的理由：该值是整份配置的单一全局值，
-    抬到 300 会同时放大全部 43 个源的单源上限（内存、构建时间、SQLite 体积与单源对热度
-    的支配力），只为多留一个 full-only 源的约 100 条最旧条目；`xinhua.zh` 不在 app 预设里，
-    桌面启动路径完全不受影响。为了让截断**不再静默**，`RssSource::parse_bytes` 在命中上限时
-    打一条 WARN（来源 id、URL、条目总数、上限、实际保留数），日志写到
+12. **`science` / `nature` 是 RSS 1.0（RDF），真实样本已实测可解析（M6.4）**：2026-12-15 用
+    curl 采样（UA 同配置），`feed-rs` 3.1.0 按 XML 根元素 `RDF` 分发到 RSS 1.0 解析器
+    （`parser/mod.rs` 的 `("RDF", _)` 分支）。实测数据：
+
+    | 源 | HTTP | Content-Type | 根元素 | 条目数 | 我们的解析器取到 |
+    |---|---|---|---|---|---|
+    | `science` | 200 | `application/xml` | `rdf:RDF` | 10 | 10 |
+    | `nature` | 200 | `application/rss+xml` | `rdf:RDF` | 75 | 75 |
+
+    两个源的**每个 item 都有 `<link>`**，没有出现「只有 `rdf:about`」的形态，因此**没有**
+    为它加兜底解析（按任务约定：只有真实样本确证才改解析器）。
+    `rdf_root_feed_is_parsed_with_entries` 用 `fixtures/ingest/rss1/science.rdf`
+    （真实响应裁到前 3 条）断言 `FeedType::RSS1`、3 个 item、两个源地址走同一路径、
+    上限按条数截断不报错；`rdf_item_without_link_is_dropped_by_feed_rs` 仍把
+    `feed-rs` 丢弃「无 `<link>` 的 RSS 1.0 条目」写成已知限制（该形态真实源未命中，
+    若命中会以 0 条参与 partial；最小修复是自带一层 RDF 预扫描，用 `rdf:about` 兜底）。
+    两个源都**保留在 full 清单里**。
+13. **解析不按 `Content-Type` 分支（M6.4，真实样本确认）**：`Transport::get` 只返回字节、
+    不返回响应头，`feed_rs::parser::parse(bytes)` 只按根元素判定。2026-12-15 实测 africanews：
+    HTTP 200、`Content-Type: application/xhtml+xml`、根元素却是 `rss`、**50 条 `<item>`**，
+    我们的解析器取到 50 条。`content_type_is_not_part_of_the_parse_path` 用
+    `fixtures/ingest/rss/africanews.xml`（真实响应裁到前 3 条）锁住这条路径。
+14. **`xinhua.zh` 实测 300 条，`max_items_per_source=200` 会截断（M6.4 决定：保留 200）**：
+    2026-12-15 真实采样：HTTP 200、`text/xml`、**300 条 `<item>`**；配置上限 200 时我们的
+    解析器保留 200 条。这是**配置上限**，不是解析失败。保留 200 的理由：该值是整份配置的
+    单一全局值，抬到 300 会同时放大全部 43 个源的单源上限（内存、构建时间、SQLite 体积与
+    单源对热度的支配力），只为多留一个 full-only 源的约 100 条最旧条目；`xinhua.zh` 不在
+    app 预设里，桌面启动路径完全不受影响。为了让截断**不再静默**，`RssSource::parse_bytes`
+    在命中上限时打一条 WARN（来源 id、URL、条目总数、上限、实际保留数），日志写到
     `%LOCALAPPDATA%\Pinfall\logs`；命令行 `--live` 运行时 WARN 也会进 stderr（INFO 才需要
-    `--verbose`）。
-    需要全量时改配置里的 `limits.max_items_per_source`（例如 300），无需改代码。
-15. **`euobserver.world` 的地址改为 canonical（M6.4）**：`https://euobserver.com/rss` →
-    `https://euobserver.com/feed/`（配置、本文 §2 矩阵、测试断言同步）。旧地址未在本环境
-    复测，改的是规范化后的公开 feed 路径，不是新增/删除来源。
+    `--verbose`）。需要全量时改配置里的 `limits.max_items_per_source`（例如 300），无需改代码。
+15. **`euobserver.world` 的地址改为 canonical，并已实测可用（M6.4）**：`https://euobserver.com/rss`
+    → `https://euobserver.com/feed/`。2026-12-15 实测新地址：HTTP 200、无重定向、
+    `Content-Type: application/rss+xml`、20 条 `<item>`、11.7 万字节；解析器取到 20 条且首条
+    时间精确到分钟。旧地址本轮未复测，改的是规范化后的公开 feed 路径，不是新增/删除来源。
+16. **新发现：`science` 的 `dc:date` 元素内部带换行，时间被降级为 BatchOnly（未修复）**：
+    真实响应里是 `<dc:date>2026-12-14⏎T03:10:00⏎Z</dc:date>`，`feed-rs` 的时间解析器对这种
+    空白直接失败 → `published_at = None`、`TimeQuality::BatchOnly`，10/10 条都受影响
+    （`nature` 的 `dc:date` 干净，日期可解析，只是只到日精度）。影响：这批文档不能按
+    `since` 过滤，时间口径退化成批次时间，热度窗口只能按批次算。
+    **最小修复方案（本轮按约定未改）**：在 `RssSource::parse_bytes` 调用 `feed-rs` 之前，
+    把 `<dc:date>` 元素内部的 ASCII 空白（`\r\n\t空格`）压掉再解析（约 20 行、只动这一种元素、
+    有真实夹具可断言 `PreciselyPublished`）；不改 `feed-rs`、不改 schema。
+    风险：改的是字节层预处理，必须用 `rss1/science.rdf` 做回归并保留「无换行样本仍精确」
+    的正向用例。`rss_root_feed_is_parsed_with_entries` 里已把当前 `published_at = None`
+    写成断言，修好后必须同步改这条断言与本节。
+
 

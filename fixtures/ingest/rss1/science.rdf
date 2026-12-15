@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:enc="http://purl.oclc.org/net/rss_2.0/enc/" xmlns:cc="http://web.resource.org/cc/" xmlns="http://purl.org/rss/1.0/"><channel rdf:about="https://www.science.org"><title>Latest News from Science Magazine</title><description>Keyword search result for Alerts: News Weekly Headlines -- New results matching your keyword search query (updated daily).</description><link>https://www.science.org</link><dc:publisher>AAAS</dc:publisher><dc:language>en-US</dc:language><prism:publicationName></prism:publicationName><items><rdf:Seq><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.zef5w7j/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.z7ubix7/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.z8pttry/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.zlmqnyx/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.zpxh137/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.zrrqh0j/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.zsl0jcv/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.z6pauv4/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.z6tdbch/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li><rdf:li rdf:resource="https://www.science.org/do/10.1126/science.zi8d2mp/full/?af=RAllField=*:*&amp;content=digitalObject&amp;target=multi-concept-digital-object-search&amp;pageSize=10&amp;sortBy=Earliest&amp;ConceptID=505196"></rdf:li></rdf:Seq></items></channel><image rdf:about="http://www.atypon.com/images/atypon_logo_small.gif"><title>Atypon Systems</title><url>http://www.atypon.com/images/atypon_logo_small.gif</url><link>http://www.atypon.com</link></image><item rdf:about="https://www.science.org/doi/10.1126/science.zef5w7j">
+      <title><![CDATA[First all-white adult panda spotted in wild]]></title>
+      <link>https://www.science.org/content/article/first-all-white-adult-panda-spotted-wild</link>
+      <description><![CDATA[Genetic mutation that causes albinism may be more common than thought]]></description>
+
+      <enc:enclosure rdf:resource="https://www.science.org/do/10.1126/science.zef5w7j/rss/media/_20261214_on_albino-panda_v1.mp4.jpg" enc:length="165061" enc:type="image/jpeg" />
+
+
+      <dc:title><![CDATA[First all-white adult panda spotted in wild]]></dc:title>
+      <dc:identifier>doi:10.1126/science.zef5w7j</dc:identifier>
+      <dc:date>2026-12-14
+T03:10:00
+Z</dc:date>
+      <dc:creator>Sahas Mehra</dc:creator>
+      <prism:publicationName><![CDATA[First all-white adult panda spotted in wild]]></prism:publicationName>
+      <prism:coverDate>2026-12-14
+T03:10:00
+Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-14
+T03:10:00
+Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.zef5w7j</prism:doi>
+      <prism:url>https://www.science.org/content/article/first-all-white-adult-panda-spotted-wild</prism:url>
+</item><item rdf:about="https://www.science.org/doi/10.1126/science.z7ubix7">
+      <title><![CDATA[Federal research spending at U.S. universities rose last year despite Trump. Surprised?]]></title>
+      <link>https://www.science.org/content/article/federal-research-spending-u-s-universities-rose-last-year-despite-trump-surprised</link>
+      <description><![CDATA[But expenditures could fall this year because agencies are making fewer new grants]]></description>
+
+      <enc:enclosure rdf:resource="https://www.science.org/do/10.1126/science.z7ubix7/rss/media/_20261210_on_research-expenditure.jpg" enc:length="165061" enc:type="image/jpeg" />
+
+
+      <dc:title><![CDATA[Federal research spending at U.S. universities rose last year despite Trump. Surprised?]]></dc:title>
+      <dc:identifier>doi:10.1126/science.z7ubix7</dc:identifier>
+      <dc:date>2026-12-11
+T03:25:00
+Z</dc:date>
+      <dc:creator>Jeffrey Mervis</dc:creator>
+      <prism:publicationName><![CDATA[Federal research spending at U.S. universities rose last year despite Trump. Surprised?]]></prism:publicationName>
+      <prism:coverDate>2026-12-11
+T03:25:00
+Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-11
+T03:25:00
+Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.z7ubix7</prism:doi>
+      <prism:url>https://www.science.org/content/article/federal-research-spending-u-s-universities-rose-last-year-despite-trump-surprised</prism:url>
+</item><item rdf:about="https://www.science.org/doi/10.1126/science.z8pttry">
+      <title><![CDATA[The early evolution of flight took a twisty path]]></title>
+      <link>https://www.science.org/content/article/early-evolution-flight-took-twisty-path</link>
+      <description><![CDATA[Denser air and specialized anatomy may have helped some early aviators take to the skies]]></description>
+
+      <enc:enclosure rdf:resource="https://www.science.org/do/10.1126/science.z8pttry/rss/media/_20261211_on_flight_evolution_horizontal.jpg" enc:length="165061" enc:type="image/jpeg" />
+
+
+      <dc:title><![CDATA[The early evolution of flight took a twisty path]]></dc:title>
+      <dc:identifier>doi:10.1126/science.z8pttry</dc:identifier>
+      <dc:date>2026-12-11
+T02:05:00
+Z</dc:date>
+      <dc:creator>Elizabeth Pennisi</dc:creator>
+      <prism:publicationName><![CDATA[The early evolution of flight took a twisty path]]></prism:publicationName>
+      <prism:coverDate>2026-12-11
+T02:05:00
+Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-11
+T02:05:00
+Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.z8pttry</prism:doi>
+      <prism:url>https://www.science.org/content/article/early-evolution-flight-took-twisty-path</prism:url>
+</item></rdf:RDF>
