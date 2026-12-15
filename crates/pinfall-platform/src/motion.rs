@@ -45,11 +45,9 @@ pub fn reduced_motion() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[cfg(not(target_os = "windows"))]
     #[test]
     fn unsupported_platform_never_claims_reduced_motion() {
-        assert!(!reduced_motion());
+        assert!(!super::reduced_motion());
     }
 }

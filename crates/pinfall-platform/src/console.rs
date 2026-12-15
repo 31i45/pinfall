@@ -29,12 +29,10 @@ pub fn attach_parent_console() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[cfg(not(target_os = "windows"))]
     #[test]
     fn unsupported_platform_reports_no_attach() {
         // 非 Windows 不做任何事：CLI 输出直接走继承的 stdout/stderr。
-        assert!(!attach_parent_console());
+        assert!(!super::attach_parent_console());
     }
 }
