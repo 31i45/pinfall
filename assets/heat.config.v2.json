@@ -20,7 +20,7 @@
   "normalization": {
     "kind": "minmax"
   },
-  "hint_radius_km": 250.0,
+  "hint_radius_km": 50.0,
   "half_life_ratio": 0.3333,
   "state": {
     "erupt_z": 3.0,

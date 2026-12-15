@@ -59,6 +59,7 @@ fn mention(spec: &PlaceSpec, confidence: f32) -> PlaceMention {
         confidence,
         method: AnchorMethod::ExactAlias,
         rolled_up: false,
+        country_conflict: false,
     }
 }
 

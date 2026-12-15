@@ -7,6 +7,61 @@
 use crate::fold::{boundary_ok, bucket_key, char_len};
 use crate::model::{AliasTarget, Gazetteer, TEXT_CJK};
 
+/// 两字中文地名的歧义表：单独出现时几乎都是普通词或机构名的一部分。
+const AMBIGUOUS_TWO_CHAR: &[&str] = &[
+    "中山", "长安", "东山", "光明", "和平", "友谊", "新华", "人民", "解放", "建设", "发展", "文化",
+    "中心", "公园", "大学", "医院", "银行", "公司", "集团", "东方", "南山", "北海",
+];
+
+/// 行政后缀：`中山市/中山区/中山县` 这类才是地名，允许两字别名命中。
+const ADMIN_SUFFIXES: &[char] = &[
+    '市', '区', '县', '州', '省', '镇', '乡', '村', '岛', '港', '府', '郡', '旗', '盟',
+];
+
+/// 场所/机构后缀：`中山路/中山公园` 这类不得当成城市。
+const VENUE_SUFFIXES: &[char] = &[
+    '路', '街', '道', '园', '桥', '站', '场', '院', '校', '局', '厅', '部', '会', '公', '司', '集',
+    '团', '银', '行', '店', '楼', '苑', '报', '网', '社', '台', '视', '刊', '邮',
+];
+
+/// 媒体名停用表：命中位置落在这些名字里时不得当天地点。
+const MEDIA_STOPLIST: &[&str] = &[
+    "新华社",
+    "新华网",
+    "人民网",
+    "人民日报",
+    "中新网",
+    "中新社",
+    "央视",
+    "中央电视台",
+    "纽约时报",
+    "华盛顿邮报",
+    "中山路",
+    "中山公园",
+    "中山大学",
+    "中山医院",
+];
+
+/// 拉丁媒体名后缀：`New York Times`、`Washington Post` 不得当成城市。
+const LATIN_MEDIA_SUFFIXES: &[&str] = &[
+    "times",
+    "post",
+    "journal",
+    "tribune",
+    "herald",
+    "chronicle",
+    "gazette",
+    "press",
+    "telegraph",
+    "observer",
+    "guardian",
+    "independent",
+    "globe",
+    "daily",
+    "weekly",
+    "magazine",
+];
+
 /// 一次别名命中。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hit {
@@ -87,7 +142,15 @@ impl AliasIndex {
                     let alias = gazetteer.alias_text(text_index as usize);
                     if bytes[position..].starts_with(alias.as_bytes()) {
                         let end = position + alias.len();
-                        if boundary_ok(bytes, position, end, text.flags & TEXT_CJK != 0) {
+                        if boundary_ok(bytes, position, end, text.flags & TEXT_CJK != 0)
+                            && !alias_rejected(
+                                bytes,
+                                position,
+                                end,
+                                alias,
+                                text.flags & TEXT_CJK != 0,
+                            )
+                        {
                             hits.push(Hit {
                                 text: text_index,
                                 start: position,
@@ -108,6 +171,54 @@ impl AliasIndex {
 
         hits
     }
+}
+
+/// 中文词边界与媒体名过滤。
+///
+/// 中文没有空格，两字地名极易与普通词/机构名混淆。这里使用确定性的回退规则
+/// （长度 ≥ 3 的中文别名直接放行；两字别名要求行政后缀或不在歧义表/场所后缀里），
+/// 并拒绝落在媒体名内部的命中。规则全部是常量表，结果与平台无关。
+fn alias_rejected(bytes: &[u8], start: usize, end: usize, alias: &str, cjk: bool) -> bool {
+    if !cjk {
+        // 拉丁：紧跟媒体/出版词时拒绝（`New York Times`、`Washington Post`）。
+        let mut position = end;
+        while position < bytes.len() && bytes[position] == b' ' {
+            position += 1;
+        }
+        if position < bytes.len() {
+            let rest = std::str::from_utf8(&bytes[position..]).unwrap_or("");
+            let word: String = rest
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric())
+                .collect();
+            if LATIN_MEDIA_SUFFIXES.contains(&word.as_str()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    let rest = std::str::from_utf8(&bytes[start..]).unwrap_or("");
+    if MEDIA_STOPLIST
+        .iter()
+        .any(|media| rest.starts_with(media) && media.contains(alias))
+    {
+        return true;
+    }
+
+    let chars = alias.chars().count();
+    if chars >= 3 {
+        return false;
+    }
+    let next = rest.chars().nth(chars);
+    // 行政后缀优先：`中山市/中山区` 是地名，即使别名本身歧义也放行。
+    if next.is_some_and(|ch| ADMIN_SUFFIXES.contains(&ch)) {
+        return false;
+    }
+    if AMBIGUOUS_TWO_CHAR.contains(&alias) {
+        return true;
+    }
+    next.is_some_and(|ch| VENUE_SUFFIXES.contains(&ch))
 }
 
 fn group(gazetteer: &Gazetteer, texts: &[u32]) -> Vec<KeyGroup> {
@@ -161,5 +272,41 @@ mod tests {
         let folded = crate::fold::fold("New York");
         let hits = index.scan(&gazetteer, &folded, true);
         assert!(hits.is_empty());
+    }
+
+    #[test]
+    fn chinese_boundary_rules() {
+        let allow = |text: &str, alias: &str| {
+            let folded = crate::fold::fold(text);
+            let bytes = folded.as_bytes();
+            let start = folded.find(alias).expect("别名必须出现");
+            !alias_rejected(bytes, start, start + alias.len(), alias, true)
+        };
+        assert!(allow("中山市事故", "中山"));
+        assert!(allow("中山区政府", "中山"));
+        assert!(!allow("中山路发生拥堵", "中山"));
+        assert!(!allow("中山公园", "中山"));
+        assert!(!allow("中山", "中山"));
+        assert!(!allow("长安街", "长安"));
+        assert!(allow("纽约市长", "纽约"));
+        assert!(!allow("纽约时报报道", "纽约"));
+        assert!(!allow("华盛顿邮报评论", "华盛顿"));
+        assert!(!allow("新华社发布", "新华"));
+        assert!(!allow("人民日报社论", "人民"));
+        assert!(allow("巴黎圣母院", "巴黎"));
+    }
+
+    #[test]
+    fn latin_media_suffix_rules() {
+        let reject = |text: &str, alias: &str| {
+            let folded = crate::fold::fold(text);
+            let bytes = folded.as_bytes();
+            let start = folded.find(alias).expect("别名必须出现");
+            alias_rejected(bytes, start, start + alias.len(), alias, false)
+        };
+        assert!(reject("New York Times reports", "new york"));
+        assert!(reject("Washington Post analysis", "washington"));
+        assert!(!reject("New York subway", "new york"));
+        assert!(!reject("Washington announces", "washington"));
     }
 }

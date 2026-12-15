@@ -84,7 +84,7 @@ fn migrations_are_idempotent_and_reject_newer_databases() {
         let store = Store::open(&db).expect("首次打开");
         assert_eq!(
             store.settings().algo_version,
-            "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0"
+            "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0"
         );
     }
     Store::open(&db).expect("重复打开不应重复迁移");

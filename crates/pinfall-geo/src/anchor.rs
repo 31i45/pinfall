@@ -6,11 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pinfall_types::{
-    AnchorMethod as Method, CityId, CountryCode, Lang, NormalizedDocument, PlaceAnchorer, PlaceId,
-    PlaceMention, round4,
+    AnchorMethod as Method, CityId, CountryCode, HeatConfig, Lang, NormalizedDocument,
+    PlaceAnchorer, PlaceId, PlaceMention, round4,
 };
 
-use crate::error::GeoResult;
+use crate::error::{GeoError, GeoResult};
 use crate::fold::{fold, fold_with_case};
 use crate::matcher::{AliasIndex, Hit};
 use crate::model::{
@@ -20,8 +20,11 @@ use crate::model::{
 /// 国家/行政区代码记号没有对应的别名文本，用哨兵值表示“来自任意文本”。
 const TOKEN_TEXT: u32 = u32::MAX;
 
-/// 邻近距离：GeoNames 线索落在此半径内即认为指向该城市。
-const HINT_CITY_RADIUS_KM: f64 = 50.0;
+/// 线索坐标落在城市 15 公里内视为“命中该城市”。
+pub const HINT_EXACT_RADIUS_KM: f64 = 15.0;
+
+/// 通用 ccTLD：只作弱信号，不提供媒体国加成（`ai`/`io`/`tv`/`fm`/`me`/`co`/`cc`）。
+const GENERIC_TLDS: &[&str] = &[".ai", ".io", ".tv", ".fm", ".me", ".co", ".cc"];
 
 /// 人工审核的国家码白名单；普通词语或高风险缩写（如 AI/IN/IT/TV）不得进入。
 const SAFE_COUNTRY_CODE_TOKENS: &[&str] = &[
@@ -38,6 +41,7 @@ pub struct GazetteerAnchorer {
     city_country: Vec<u16>,
     tlds: Vec<(String, u16)>,
     admin1_short: BTreeMap<String, Vec<u32>>,
+    hint_radius_km: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,6 +56,14 @@ struct MentionDraft {
     confidence: f32,
     method: Method,
     rolled_up: bool,
+    country_conflict: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MediaSignal {
+    country: u16,
+    /// 通用 ccTLD 只是弱信号：不参与上下文加分，也不加置信度。
+    strong: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -60,12 +72,18 @@ struct Signals {
     countries: BTreeMap<u16, BTreeSet<u32>>,
     /// 行政区 → 产生该信号的别名文本下标集合。
     admin1: BTreeMap<u32, BTreeSet<u32>>,
-    media: Option<u16>,
+    media: Option<MediaSignal>,
 }
 
 impl Signals {
     fn has_region_context(&self) -> bool {
         !self.countries.is_empty() || !self.admin1.is_empty()
+    }
+
+    /// 正文是否同时给出了该城市所属国家或省份的上下文。
+    fn supports_city(&self, country: u16, admin1: Option<u32>) -> bool {
+        self.countries.contains_key(&country)
+            || admin1.is_some_and(|admin| self.admin1.contains_key(&admin))
     }
 }
 
@@ -115,6 +133,9 @@ impl GazetteerAnchorer {
         }
 
         let index = AliasIndex::build(&gazetteer);
+        let hint_radius_km = HeatConfig::load_embedded()
+            .map_err(|error| GeoError::Asset(format!("内嵌热度配置非法：{error}")))?
+            .hint_radius_km;
         Ok(Self {
             gazetteer,
             index,
@@ -122,7 +143,21 @@ impl GazetteerAnchorer {
             city_country,
             tlds,
             admin1_short,
+            hint_radius_km,
         })
+    }
+
+    /// 覆盖地理线索的最大半径（公里）；默认取内嵌配置的 `hint_radius_km`。
+    pub fn with_hint_radius_km(mut self, radius_km: f32) -> Self {
+        if radius_km.is_finite() && radius_km > 0.0 {
+            self.hint_radius_km = radius_km;
+        }
+        self
+    }
+
+    /// 当前生效的地理线索半径。
+    pub fn hint_radius_km(&self) -> f32 {
+        self.hint_radius_km
     }
 
     /// 从 postcard 字节构建。
@@ -159,7 +194,7 @@ impl GazetteerAnchorer {
         let mut signals = Signals {
             countries: BTreeMap::new(),
             admin1: BTreeMap::new(),
-            media: self.media_country(&doc.canonical_url),
+            media: self.media_signal(&doc.canonical_url),
         };
         let mut country_hits: BTreeMap<u16, (f32, Method)> = BTreeMap::new();
 
@@ -224,6 +259,7 @@ impl GazetteerAnchorer {
                 confidence,
                 method,
                 rolled_up: false,
+                country_conflict: false,
             });
         }
 
@@ -249,11 +285,16 @@ impl GazetteerAnchorer {
             .collect();
 
         let mut resolved_cities: Vec<(u32, Method)> = Vec::new();
+        let mut ambiguous_cities: Vec<u32> = Vec::new();
         let mut rollup_countries: BTreeSet<u16> = BTreeSet::new();
         for (text, resolution) in outcomes {
             let entries = self.gazetteer.alias_entries(text as usize);
             match resolution {
-                Resolution::City { city, method } => {
+                Resolution::City {
+                    city,
+                    method,
+                    ambiguous,
+                } => {
                     let city_admin1 = self.gazetteer.cities[city as usize].admin1;
                     let region_qualifier = entries.iter().any(|entry| match entry.target {
                         crate::model::AliasTarget::Admin1(admin1) => {
@@ -261,7 +302,13 @@ impl GazetteerAnchorer {
                         }
                         _ => false,
                     });
-                    if !region_qualifier {
+                    if region_qualifier {
+                        continue;
+                    }
+                    if ambiguous {
+                        // 人口回退/歧义消解不得冒充精确城市：以 0.40 进入上卷通道。
+                        ambiguous_cities.push(city);
+                    } else {
                         resolved_cities.push((city, method));
                     }
                 }
@@ -293,6 +340,7 @@ impl GazetteerAnchorer {
                 confidence,
                 method,
                 rolled_up: false,
+                country_conflict: false,
             });
         }
 
@@ -302,10 +350,21 @@ impl GazetteerAnchorer {
                 confidence: Method::CountryRollup.base_confidence(),
                 method: Method::CountryRollup,
                 rolled_up: true,
+                country_conflict: false,
             });
         }
 
-        drafts.extend(self.hint_mentions(doc));
+        for city in ambiguous_cities {
+            drafts.push(MentionDraft {
+                place: PlaceRef::City(city),
+                confidence: Method::CountryRollup.base_confidence(),
+                method: Method::CountryRollup,
+                rolled_up: true,
+                country_conflict: false,
+            });
+        }
+
+        drafts.extend(self.hint_mentions(doc, &signals));
 
         // 低于 0.5 的城市一律上卷到国家，禁止伪造精确城市。
         let mut final_drafts: Vec<MentionDraft> = Vec::with_capacity(drafts.len());
@@ -320,6 +379,7 @@ impl GazetteerAnchorer {
                         confidence: Method::CountryRollup.base_confidence(),
                         method: Method::CountryRollup,
                         rolled_up: true,
+                        country_conflict: false,
                     });
                 }
                 continue;
@@ -440,7 +500,7 @@ impl GazetteerAnchorer {
         }
         let cities: Vec<u32> = best.keys().copied().collect();
         if cities.len() == 1 {
-            return city_resolution(cities[0], &best);
+            return city_resolution(cities[0], &best, false);
         }
 
         let scores: Vec<i32> = cities
@@ -457,7 +517,7 @@ impl GazetteerAnchorer {
 
         if max_score > 0 {
             if winners.len() == 1 {
-                return city_resolution(winners[0], &best);
+                return city_resolution(winners[0], &best, false);
             }
             let countries: BTreeSet<u16> = winners
                 .iter()
@@ -467,7 +527,7 @@ impl GazetteerAnchorer {
                 return Resolution::Country(*countries.first().expect("非空"));
             }
             let city = self.fallback_city(&winners, doc_lang);
-            return city_resolution(city, &best);
+            return city_resolution(city, &best, true);
         }
 
         let countries: BTreeSet<u16> = cities
@@ -478,7 +538,7 @@ impl GazetteerAnchorer {
             return Resolution::Country(*countries.first().expect("非空"));
         }
         let city = self.fallback_city(&cities, doc_lang);
-        city_resolution(city, &best)
+        city_resolution(city, &best, true)
     }
 
     fn context_score(&self, city: u32, alias_text: u32, signals: &Signals) -> i32 {
@@ -499,7 +559,10 @@ impl GazetteerAnchorer {
         {
             score += 2;
         }
-        if signals.media == Some(country) {
+        if signals
+            .media
+            .is_some_and(|media| media.strong && media.country == country)
+        {
             score += 2;
         }
         score
@@ -581,7 +644,10 @@ impl GazetteerAnchorer {
         {
             confidence += 0.06;
         }
-        if signals.media == Some(country) {
+        if signals
+            .media
+            .is_some_and(|media| media.strong && media.country == country)
+        {
             confidence += 0.04;
         }
         let neighbors = neighbor_counts.get(&country).copied().unwrap_or(0);
@@ -591,16 +657,24 @@ impl GazetteerAnchorer {
         round4(confidence.min(0.99))
     }
 
-    fn media_country(&self, canonical_url: &str) -> Option<u16> {
+    /// 媒体所在国：通用 ccTLD 只作弱信号。
+    fn media_signal(&self, canonical_url: &str) -> Option<MediaSignal> {
         let url = url::Url::parse(canonical_url).ok()?;
         let host = url.host_str()?.to_ascii_lowercase();
-        self.tlds
+        let (tld, country) = self
+            .tlds
             .iter()
             .find(|(tld, _)| host.ends_with(tld))
-            .map(|(_, country)| *country)
+            .map(|(tld, country)| (tld.as_str(), *country))?;
+        Some(MediaSignal {
+            country,
+            strong: !GENERIC_TLDS.contains(&tld),
+        })
     }
 
-    fn hint_mentions(&self, doc: &NormalizedDocument) -> Vec<MentionDraft> {
+    /// 地名线索 → 地点提及。国家码、距离与名称命中共同决定置信度；
+    /// 只有国家码时绝不伪造城市。
+    fn hint_mentions(&self, doc: &NormalizedDocument, signals: &Signals) -> Vec<MentionDraft> {
         let mut drafts = Vec::new();
         for hint in &doc.geo_hints {
             if !hint.lat.is_finite() || !hint.lon.is_finite() {
@@ -609,126 +683,253 @@ impl GazetteerAnchorer {
             if !(-90.0..=90.0).contains(&hint.lat) || !(-180.0..=180.0).contains(&hint.lon) {
                 continue;
             }
-
+            let hint_country = hint
+                .country
+                .as_ref()
+                .and_then(|code| self.country_by_code.get(code.as_str()).copied());
             let feature = hint.feature.as_deref();
-            let regional_hint = matches!(feature, Some("country" | "state"));
-            if !hint.name.trim().is_empty() {
-                let folded = fold(&hint.name);
-                let hits = self.index.scan(&self.gazetteer, &folded, false);
-                let mut best_city: Option<(f64, u32)> = None;
-                let mut countries = BTreeSet::new();
-                let mut admin1s = BTreeSet::new();
-                for hit in hits {
-                    for entry in self.gazetteer.alias_entries(hit.text as usize) {
-                        match entry.target {
-                            crate::model::AliasTarget::City(city) if !regional_hint => {
-                                let city_record = &self.gazetteer.cities[city as usize];
-                                let distance = haversine_km(
-                                    f64::from(hint.lat),
-                                    f64::from(hint.lon),
-                                    f64::from(city_record.lat),
-                                    f64::from(city_record.lon),
-                                );
-                                if distance <= HINT_CITY_RADIUS_KM
-                                    && best_city
-                                        .as_ref()
-                                        .is_none_or(|(best_distance, _)| distance < *best_distance)
-                                {
-                                    best_city = Some((distance, city));
-                                }
-                            }
-                            crate::model::AliasTarget::Country(country) => {
-                                countries.insert(country);
-                            }
-                            crate::model::AliasTarget::Admin1(admin)
-                                if feature == Some("state") =>
-                            {
-                                admin1s.insert(admin);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
 
-                if feature == Some("country") {
-                    if countries.len() == 1 {
-                        drafts.push(MentionDraft {
-                            place: PlaceRef::Country(*countries.first().expect("非空")),
-                            confidence: Method::GeoHint.base_confidence(),
-                            method: Method::GeoHint,
-                            rolled_up: false,
-                        });
-                    }
-                    continue;
-                }
-
-                if feature == Some("state") {
-                    let admin_countries: BTreeSet<u16> = admin1s
-                        .iter()
-                        .map(|admin| self.gazetteer.admin1[*admin as usize].country)
-                        .collect();
-                    let country = match (countries.len(), admin_countries.len()) {
-                        (1, 0) => countries.first().copied(),
-                        (0, 1) => admin_countries.first().copied(),
-                        (0, 0) => None,
-                        _ => {
-                            let mut matching = countries.intersection(&admin_countries);
-                            match (matching.next(), matching.next()) {
-                                (Some(country), None) => Some(*country),
-                                _ => None,
-                            }
-                        }
-                    };
-                    if let Some(country) = country {
-                        drafts.push(MentionDraft {
-                            place: PlaceRef::Country(country),
-                            confidence: Method::GeoHint.base_confidence(),
-                            method: Method::GeoHint,
-                            rolled_up: false,
-                        });
-                    }
-                    continue;
-                }
-
-                if let Some((_, city)) = best_city {
-                    drafts.push(MentionDraft {
-                        place: PlaceRef::City(city),
-                        confidence: Method::GeoHint.base_confidence(),
-                        method: Method::GeoHint,
-                        rolled_up: false,
-                    });
-                    continue;
-                }
-                if countries.len() == 1 {
-                    drafts.push(MentionDraft {
-                        place: PlaceRef::Country(*countries.first().expect("非空")),
-                        confidence: Method::GeoHint.base_confidence(),
-                        method: Method::GeoHint,
-                        rolled_up: false,
-                    });
-                    continue;
-                }
+            if let Some(drafts_) = self.country_or_state_hint(hint, feature, hint_country) {
+                drafts.extend(drafts_);
+                continue;
             }
 
-            if !regional_hint
-                && let Some(city) = self.nearest_city(f64::from(hint.lat), f64::from(hint.lon))
-            {
-                drafts.push(MentionDraft {
-                    place: PlaceRef::City(city),
-                    confidence: Method::GeoHint.base_confidence(),
-                    method: Method::GeoHint,
-                    rolled_up: false,
-                });
-            }
+            self.city_hint(hint, hint_country, signals, &mut drafts);
         }
         drafts
     }
 
-    fn nearest_city(&self, lat: f64, lon: f64) -> Option<u32> {
+    /// 国家/行政区类型线索：只产国家，不产城市。
+    fn country_or_state_hint(
+        &self,
+        hint: &pinfall_types::GeoHint,
+        feature: Option<&str>,
+        hint_country: Option<u16>,
+    ) -> Option<Vec<MentionDraft>> {
+        let folded = fold(&hint.name);
+        let named_countries = if folded.is_empty() {
+            BTreeSet::new()
+        } else {
+            self.name_countries(&folded)
+        };
+        if feature == Some("country") {
+            let country = match hint_country {
+                Some(code_country) => {
+                    let method = if named_countries.contains(&code_country) {
+                        Method::GeoHintExact
+                    } else {
+                        Method::GeoHintCountry
+                    };
+                    (code_country, method)
+                }
+                None => {
+                    if named_countries.len() != 1 {
+                        return None;
+                    }
+                    (
+                        *named_countries.first().expect("已确认唯一"),
+                        Method::GeoHintExact,
+                    )
+                }
+            };
+            return Some(vec![self.country_draft(country.0, country.1, false)]);
+        }
+        if feature == Some("state") {
+            let named_admin_countries: BTreeSet<u16> = if folded.is_empty() {
+                BTreeSet::new()
+            } else {
+                self.name_admin_countries(&folded)
+            };
+            let country = match hint_country {
+                Some(code_country) => Some(code_country),
+                None => {
+                    if named_admin_countries.len() == 1 {
+                        named_admin_countries.first().copied()
+                    } else if named_countries.len() == 1 {
+                        named_countries.first().copied()
+                    } else {
+                        None
+                    }
+                }
+            }?;
+            return Some(vec![self.country_draft(
+                country,
+                Method::GeoHintCountry,
+                false,
+            )]);
+        }
+        None
+    }
+
+    fn country_draft(&self, country: u16, method: Method, rolled_up: bool) -> MentionDraft {
+        MentionDraft {
+            place: PlaceRef::Country(country),
+            confidence: method.base_confidence(),
+            method,
+            rolled_up,
+            country_conflict: false,
+        }
+    }
+
+    /// 城市类线索：名称命中优先，其次坐标最近城市，最后退回国家。
+    fn city_hint(
+        &self,
+        hint: &pinfall_types::GeoHint,
+        hint_country: Option<u16>,
+        signals: &Signals,
+        drafts: &mut Vec<MentionDraft>,
+    ) {
+        let folded = fold(&hint.name);
+        let named_cities = if folded.is_empty() {
+            Vec::new()
+        } else {
+            self.name_cities(&folded)
+        };
+        if !named_cities.is_empty() {
+            let radius = f64::from(self.hint_radius_km);
+            let consistent: Vec<u32> = named_cities
+                .iter()
+                .copied()
+                .filter(|city| {
+                    hint_country.is_none_or(|country| self.city_country[*city as usize] == country)
+                })
+                // 名称与坐标必须互相印证：坐标离该城市过远时不采信名称。
+                .filter(|city| {
+                    hint_distance(hint, &self.gazetteer.cities[*city as usize]) <= radius
+                })
+                .collect();
+            if let Some(city) = self.closest_to(&consistent, hint) {
+                drafts.push(MentionDraft {
+                    place: PlaceRef::City(city),
+                    confidence: Method::GeoHintExact.base_confidence(),
+                    method: Method::GeoHintExact,
+                    rolled_up: false,
+                    country_conflict: false,
+                });
+                return;
+            }
+            if let Some(code_country) = hint_country {
+                // 名称命中的城市与来源国家码冲突：默认抑制城市，只保留来源国家。
+                let conflict_city = named_cities
+                    .iter()
+                    .copied()
+                    .filter(|city| self.city_country[*city as usize] != code_country)
+                    .min_by_key(|city| {
+                        let record = &self.gazetteer.cities[*city as usize];
+                        (
+                            hint_distance(hint, record) as i64,
+                            std::cmp::Reverse(record.population),
+                            *city,
+                        )
+                    });
+                if let Some(city) = conflict_city
+                    && signals.supports_city(
+                        self.city_country[city as usize],
+                        self.gazetteer.cities[city as usize].admin1,
+                    )
+                {
+                    drafts.push(MentionDraft {
+                        place: PlaceRef::City(city),
+                        confidence: Method::GeoHintConflict.base_confidence(),
+                        method: Method::GeoHintConflict,
+                        rolled_up: false,
+                        country_conflict: true,
+                    });
+                }
+                drafts.push(self.country_draft(code_country, Method::GeoHintCountry, false));
+                return;
+            }
+        }
+
+        match self.nearest_city(f64::from(hint.lat), f64::from(hint.lon), hint_country) {
+            Some((distance, city)) if distance <= HINT_EXACT_RADIUS_KM => {
+                drafts.push(MentionDraft {
+                    place: PlaceRef::City(city),
+                    confidence: Method::GeoHintNear.base_confidence(),
+                    method: Method::GeoHintNear,
+                    rolled_up: false,
+                    country_conflict: false,
+                });
+            }
+            Some((_, city)) => {
+                drafts.push(MentionDraft {
+                    place: PlaceRef::City(city),
+                    confidence: Method::GeoHintApprox.base_confidence(),
+                    method: Method::GeoHintApprox,
+                    rolled_up: false,
+                    country_conflict: false,
+                });
+            }
+            None => {
+                if let Some(country) = hint_country {
+                    drafts.push(self.country_draft(country, Method::GeoHintCountry, false));
+                } else if named_cities.is_empty() {
+                    // 没有名称命中、没有国家码、坐标也不靠近任何城市：不猜测。
+                }
+            }
+        }
+    }
+
+    /// 按名称查国家下标。
+    fn name_countries(&self, folded: &str) -> BTreeSet<u16> {
+        let mut countries = BTreeSet::new();
+        for hit in self.index.scan(&self.gazetteer, folded, false) {
+            for entry in self.gazetteer.alias_entries(hit.text as usize) {
+                if let crate::model::AliasTarget::Country(country) = entry.target {
+                    countries.insert(country);
+                }
+            }
+        }
+        countries
+    }
+
+    /// 按名称查行政区所属国家下标。
+    fn name_admin_countries(&self, folded: &str) -> BTreeSet<u16> {
+        let mut countries = BTreeSet::new();
+        for hit in self.index.scan(&self.gazetteer, folded, false) {
+            for entry in self.gazetteer.alias_entries(hit.text as usize) {
+                if let crate::model::AliasTarget::Admin1(admin) = entry.target {
+                    countries.insert(self.gazetteer.admin1[admin as usize].country);
+                }
+            }
+        }
+        countries
+    }
+
+    /// 按名称查城市下标。
+    fn name_cities(&self, folded: &str) -> Vec<u32> {
+        let mut cities = BTreeSet::new();
+        for hit in self.index.scan(&self.gazetteer, folded, false) {
+            for entry in self.gazetteer.alias_entries(hit.text as usize) {
+                if let crate::model::AliasTarget::City(city) = entry.target {
+                    cities.insert(city);
+                }
+            }
+        }
+        cities.into_iter().collect()
+    }
+
+    /// 名称命中多个城市时，取离线索坐标最近的一个（并列取城市下标小者）。
+    fn closest_to(&self, candidates: &[u32], hint: &pinfall_types::GeoHint) -> Option<u32> {
+        candidates.iter().copied().min_by(|left, right| {
+            let left_record = &self.gazetteer.cities[*left as usize];
+            let right_record = &self.gazetteer.cities[*right as usize];
+            hint_distance(hint, left_record)
+                .total_cmp(&hint_distance(hint, right_record))
+                .then_with(|| left.cmp(right))
+        })
+    }
+
+    /// 最近城市；`country` 给出时只在同一国家内查找，半径由 `hint_radius_km` 决定。
+    fn nearest_city(&self, lat: f64, lon: f64, country: Option<u16>) -> Option<(f64, u32)> {
         let mut best: Option<(f64, u32)> = None;
+        let radius = f64::from(self.hint_radius_km);
         for (index, city) in self.gazetteer.cities.iter().enumerate() {
+            if country.is_some_and(|wanted| wanted != city.country) {
+                continue;
+            }
             let distance = haversine_km(lat, lon, f64::from(city.lat), f64::from(city.lon));
-            if distance <= HINT_CITY_RADIUS_KM
+            if distance <= radius
                 && best
                     .as_ref()
                     .is_none_or(|(best_distance, _)| distance < *best_distance)
@@ -736,7 +937,7 @@ impl GazetteerAnchorer {
                 best = Some((distance, index as u32));
             }
         }
-        best.map(|(_, city)| city)
+        best
     }
 
     fn finish(&self, drafts: Vec<MentionDraft>) -> Vec<PlaceMention> {
@@ -784,6 +985,7 @@ impl GazetteerAnchorer {
                     confidence: round4(draft.confidence),
                     method: draft.method,
                     rolled_up: draft.rolled_up,
+                    country_conflict: draft.country_conflict,
                 }
             }
             PlaceRef::City(city_index) => {
@@ -797,6 +999,7 @@ impl GazetteerAnchorer {
                     confidence: round4(draft.confidence),
                     method: draft.method,
                     rolled_up: draft.rolled_up,
+                    country_conflict: draft.country_conflict,
                 }
             }
         }
@@ -817,14 +1020,20 @@ struct CityHit {
 }
 
 enum Resolution {
-    City { city: u32, method: Method },
+    City {
+        city: u32,
+        method: Method,
+        /// 由人口回退/歧义消解得到：不得冒充精确城市，必须上卷国家。
+        ambiguous: bool,
+    },
     Country(u16),
 }
 
-fn city_resolution(city: u32, methods: &BTreeMap<u32, Method>) -> Resolution {
+fn city_resolution(city: u32, methods: &BTreeMap<u32, Method>, ambiguous: bool) -> Resolution {
     Resolution::City {
         city,
         method: *methods.get(&city).expect("候选城市必然有方法"),
+        ambiguous,
     }
 }
 
@@ -844,6 +1053,16 @@ fn method_for(kind: u8, alias_lang: u8, doc_lang: Lang) -> Method {
         }
         _ => Method::PartialMatch,
     }
+}
+
+/// 线索坐标到城市坐标的距离（公里）。
+fn hint_distance(hint: &pinfall_types::GeoHint, city: &crate::model::CityRecord) -> f64 {
+    haversine_km(
+        f64::from(hint.lat),
+        f64::from(hint.lon),
+        f64::from(city.lat),
+        f64::from(city.lon),
+    )
 }
 
 fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -891,5 +1110,242 @@ mod tests {
     fn cjk_fold_detection() {
         assert!(crate::fold::has_cjk("巴黎"));
         assert!(!crate::fold::has_cjk("Paris"));
+    }
+
+    fn anchorer() -> GazetteerAnchorer {
+        GazetteerAnchorer::new(crate::model::tests_support::tiny_gazetteer())
+            .expect("测试地名库合法")
+    }
+
+    fn hint(
+        name: &str,
+        lat: f32,
+        lon: f32,
+        feature: Option<&str>,
+        country: Option<&str>,
+    ) -> pinfall_types::GeoHint {
+        pinfall_types::GeoHint {
+            name: name.to_owned(),
+            lat,
+            lon,
+            feature: feature.map(str::to_owned),
+            country: country.map(|code| CountryCode::new(code).expect("合法")),
+        }
+    }
+
+    fn doc(title: &str, hints: Vec<pinfall_types::GeoHint>) -> NormalizedDocument {
+        NormalizedDocument {
+            id: pinfall_types::DocId::from_url("https://news.example/hint"),
+            source: pinfall_types::SourceId::new("test").expect("合法"),
+            publisher: None,
+            canonical_url: "https://news.example/hint".to_owned(),
+            title: title.to_owned(),
+            summary: None,
+            published_at: None,
+            time_quality: pinfall_types::TimeQuality::BatchOnly,
+            fetched_at: chrono::Utc::now(),
+            lang: Lang::En,
+            geo_hints: hints,
+        }
+    }
+
+    fn city(mentions: &[PlaceMention], id: i64) -> Option<&PlaceMention> {
+        mentions
+            .iter()
+            .find(|mention| mention.place == PlaceId::City(CityId::new(id).expect("合法")))
+    }
+
+    fn country<'a>(mentions: &'a [PlaceMention], code: &str) -> Option<&'a PlaceMention> {
+        mentions.iter().find(|mention| {
+            mention.place == PlaceId::Country(CountryCode::new(code).expect("合法"))
+        })
+    }
+
+    const LONDON: i64 = 2_643_743;
+    const NEW_YORK: i64 = 5_128_581;
+
+    #[test]
+    fn hint_name_with_matching_country_is_exact() {
+        let mentions = anchorer().anchor(&doc(
+            "Local council meets",
+            vec![hint("London", 51.5074, -0.1278, Some("city"), Some("GB"))],
+        ));
+        let london = city(&mentions, LONDON).expect("伦敦");
+        assert_eq!(london.method, Method::GeoHintExact);
+        assert_eq!(london.confidence, 0.95);
+        assert!(!london.country_conflict);
+        assert!(!london.rolled_up);
+    }
+
+    #[test]
+    fn hint_name_with_conflicting_country_suppresses_city() {
+        let mentions = anchorer().anchor(&doc(
+            "Local council meets",
+            vec![hint("London", 51.5074, -0.1278, Some("city"), Some("US"))],
+        ));
+        assert!(city(&mentions, LONDON).is_none(), "国家码冲突时不得产城市");
+        let us = country(&mentions, "US").expect("来源国家码仍要落地");
+        assert_eq!(us.method, Method::GeoHintCountry);
+        assert_eq!(us.confidence, 0.9);
+    }
+
+    #[test]
+    fn hint_conflict_with_document_context_keeps_low_confidence_city() {
+        let mentions = anchorer().anchor(&doc(
+            "US markets rally",
+            vec![hint("New York", 40.7128, -74.006, Some("city"), Some("GB"))],
+        ));
+        let new_york = city(&mentions, NEW_YORK).expect("正文有美国上下文，城市可保留");
+        assert_eq!(new_york.method, Method::GeoHintConflict);
+        assert_eq!(new_york.confidence, 0.55);
+        assert!(new_york.country_conflict);
+        assert_eq!(
+            country(&mentions, "GB").map(|mention| mention.method),
+            Some(Method::GeoHintCountry)
+        );
+    }
+
+    #[test]
+    fn hint_distance_tiers() {
+        let near = anchorer().anchor(&doc(
+            "Local council meets",
+            vec![hint("", 51.5074, -0.1278, Some("city"), None)],
+        ));
+        assert_eq!(
+            city(&near, LONDON).map(|m| m.method),
+            Some(Method::GeoHintNear)
+        );
+
+        let approx = anchorer().anchor(&doc(
+            "Local council meets",
+            vec![hint("", 51.8, -0.1278, Some("city"), None)],
+        ));
+        assert_eq!(
+            city(&approx, LONDON).map(|m| m.method),
+            Some(Method::GeoHintApprox)
+        );
+
+        let far = anchorer().anchor(&doc(
+            "Local council meets",
+            vec![hint("", 0.0, 0.0, Some("city"), Some("GB"))],
+        ));
+        assert!(city(&far, LONDON).is_none(), ">50 km 不得产城市");
+        assert_eq!(
+            country(&far, "GB").map(|m| m.method),
+            Some(Method::GeoHintCountry)
+        );
+    }
+
+    #[test]
+    fn nearest_city_is_filtered_by_hint_country() {
+        let mentions = anchorer().anchor(&doc(
+            "Local council meets",
+            vec![hint("", 51.5074, -0.1278, Some("city"), Some("US"))],
+        ));
+        assert!(
+            city(&mentions, LONDON).is_none(),
+            "英国坐标不得落到美国城市"
+        );
+        assert!(country(&mentions, "US").is_some());
+    }
+
+    #[test]
+    fn hint_radius_comes_from_config_and_can_be_narrowed() {
+        assert_eq!(anchorer().hint_radius_km(), 50.0);
+        let narrow = anchorer().with_hint_radius_km(10.0);
+        let mentions = narrow.anchor(&doc(
+            "Local council meets",
+            vec![hint("", 51.8, -0.1278, Some("city"), Some("GB"))],
+        ));
+        assert!(city(&mentions, LONDON).is_none(), "半径收窄后不应产城市");
+        assert!(country(&mentions, "GB").is_some());
+    }
+
+    #[test]
+    fn generic_tld_is_only_a_weak_media_signal() {
+        let mut gazetteer = crate::model::tests_support::tiny_gazetteer();
+        gazetteer.countries[1].tld = ".io".to_owned();
+        let anchorer = GazetteerAnchorer::new(gazetteer).expect("测试地名库合法");
+        assert_eq!(
+            anchorer.media_signal("https://news.io/a"),
+            Some(MediaSignal {
+                country: 1,
+                strong: false
+            })
+        );
+        assert_eq!(
+            anchorer.media_signal("https://news.uk/a"),
+            Some(MediaSignal {
+                country: 0,
+                strong: true
+            })
+        );
+    }
+
+    #[test]
+    fn generic_tld_adds_no_media_confidence() {
+        let anchorer = anchorer();
+        let city = 1u32; // London
+        let empty = Signals {
+            countries: BTreeMap::new(),
+            admin1: BTreeMap::new(),
+            media: None,
+        };
+        let neighbors = BTreeMap::new();
+        let base = anchorer.city_confidence(
+            city,
+            0,
+            Method::ExactAlias.base_confidence(),
+            &empty,
+            &neighbors,
+        );
+        let strong = Signals {
+            media: Some(MediaSignal {
+                country: 0,
+                strong: true,
+            }),
+            ..empty.clone()
+        };
+        let weak = Signals {
+            media: Some(MediaSignal {
+                country: 0,
+                strong: false,
+            }),
+            ..empty
+        };
+        assert!(
+            anchorer.city_confidence(
+                city,
+                0,
+                Method::ExactAlias.base_confidence(),
+                &strong,
+                &neighbors
+            ) > base
+        );
+        assert_eq!(
+            anchorer.city_confidence(
+                city,
+                0,
+                Method::ExactAlias.base_confidence(),
+                &weak,
+                &neighbors
+            ),
+            base,
+            "通用 ccTLD 只能是弱信号"
+        );
+    }
+
+    #[test]
+    fn country_only_hint_never_fabricates_city() {
+        let mentions = anchorer().anchor(&doc(
+            "Local officials meet",
+            vec![hint("", 0.0, 0.0, Some("country"), Some("US"))],
+        ));
+        assert_eq!(
+            country(&mentions, "US").map(|m| m.method),
+            Some(Method::GeoHintCountry)
+        );
+        assert!(city(&mentions, NEW_YORK).is_none());
+        assert!(city(&mentions, LONDON).is_none());
     }
 }

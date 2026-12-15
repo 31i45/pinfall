@@ -11,7 +11,9 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, NaiveDateTime, TimeZone, Utc};
-use pinfall_types::{GeoHint, PublisherId, RawItem, Source, SourceId, TimeQuality, Window};
+use pinfall_types::{
+    CountryCode, GeoHint, PublisherId, RawItem, Source, SourceId, TimeQuality, Window,
+};
 
 use crate::error::{IngestError, Result};
 use crate::html::{decode_entities, html_to_text};
@@ -389,7 +391,84 @@ fn parse_location(entry: &str) -> Option<GeoHint> {
         lat,
         lon,
         feature: location_feature(parts[0]).map(str::to_owned),
+        country: fips_country(parts[2]),
     })
+}
+
+/// GDELT 的 `V2Locations` 第 3 段是 **FIPS 10-4** 国家码（夹具里出现 `JA`/`KS`/`CH`），
+/// 不是 ISO 3166-1。这里只做一张显式的“与 ISO 不同”的最小映射表：
+/// 表内命中即返回 ISO2；表外码返回 `None`，**不猜测**（例如 `ZZ`、`USA`）。
+fn fips_country(code: &str) -> Option<CountryCode> {
+    let iso = match code.trim() {
+        // 与 ISO2 相同、可直接确认的常见码（含夹具用到的 US/TW/IR）。
+        "US" | "TW" | "IR" | "GB" | "FR" | "IT" | "DE" | "CA" | "MX" | "BR" | "AR" | "PE"
+        | "CO" | "VE" | "EC" | "UY" | "CU" | "JM" | "GT" | "AF" | "PK" | "NP" | "BT" | "TH"
+        | "LA" | "MY" | "ID" | "NZ" | "FJ" | "SA" | "QA" | "JO" | "EG" | "LY" | "KE" | "ET"
+        | "SO" | "AO" | "MZ" | "TZ" | "UG" | "GH" | "KZ" | "UZ" | "PL" | "RO" | "HU" | "GR"
+        | "NL" | "NO" | "FI" | "BE" | "AT" => code.trim(),
+        "UK" => "GB",
+        "GM" => "DE",
+        "JA" => "JP",
+        "KS" => "KR",
+        "KN" => "KP",
+        "CH" => "CN",
+        "BM" => "MM",
+        "VM" => "VN",
+        "CB" => "KH",
+        "RP" => "PH",
+        "SN" => "SG",
+        "CE" => "LK",
+        "BG" => "BD",
+        "MG" => "MN",
+        "AS" => "AU",
+        "SZ" => "CH",
+        "SW" => "SE",
+        "SP" => "ES",
+        "PO" => "PT",
+        "EI" => "IE",
+        "IC" => "IS",
+        "DA" => "DK",
+        "IS" => "IL",
+        "LE" => "LB",
+        "TU" => "TR",
+        "IZ" => "IQ",
+        "YM" => "YE",
+        "KU" => "KW",
+        "MU" => "OM",
+        "SU" => "SD",
+        "OD" => "SS",
+        "SF" => "ZA",
+        "ZI" => "ZW",
+        "ZA" => "ZM",
+        "TS" => "TN",
+        "AG" => "DZ",
+        "MO" => "MA",
+        "NI" => "NG",
+        "HO" => "HN",
+        "NU" => "NI",
+        "ES" => "SV",
+        "PM" => "PA",
+        "CS" => "CR",
+        "HA" => "HT",
+        "DR" => "DO",
+        "BL" => "BO",
+        "PA" => "PY",
+        "CI" => "CL",
+        "AU" => "AT",
+        "UP" => "UA",
+        "BO" => "BY",
+        "RS" => "RU",
+        "BU" => "BG",
+        "EZ" => "CZ",
+        "LO" => "SK",
+        "RI" => "RS",
+        "PP" => "PG",
+        "GZ" => "PS",
+        "WE" => "PS",
+        "AN" => "AN",
+        _ => return None,
+    };
+    CountryCode::new(iso).ok()
 }
 
 /// GDELT `LocationType` → 契约层的地名要素类型。
@@ -570,6 +649,11 @@ mod tests {
         assert_eq!(item.geo_hints.len(), 2);
         assert_eq!(item.geo_hints[0].name, "Tokyo, Japan");
         assert_eq!(item.geo_hints[0].feature.as_deref(), Some("city"));
+        assert_eq!(
+            item.geo_hints[0].country.as_ref().map(CountryCode::as_str),
+            Some("JP"),
+            "FIPS 的 JA 必须映射为 ISO 的 JP"
+        );
         assert!((item.geo_hints[0].lat - 35.6895).abs() < 1e-6);
         assert_eq!(item.geo_hints[1].feature.as_deref(), Some("country"));
         assert_eq!(
@@ -578,6 +662,26 @@ mod tests {
         );
         assert_eq!(item.time_quality, TimeQuality::BatchOnly);
         assert_eq!(batch.skips, GkgSkips::default());
+    }
+
+    #[test]
+    fn fips_country_codes_are_mapped_to_iso_or_dropped() {
+        let iso = |code: &str| fips_country(code).map(|value| value.as_str().to_owned());
+        // 夹具里实际出现的码。
+        assert_eq!(iso("US").as_deref(), Some("US"));
+        assert_eq!(iso("TW").as_deref(), Some("TW"));
+        assert_eq!(iso("IR").as_deref(), Some("IR"));
+        assert_eq!(iso("KS").as_deref(), Some("KR"));
+        assert_eq!(iso("CH").as_deref(), Some("CN"));
+        // 常见且与 ISO 不同的码。
+        assert_eq!(iso("UK").as_deref(), Some("GB"));
+        assert_eq!(iso("GM").as_deref(), Some("DE"));
+        assert_eq!(iso("JA").as_deref(), Some("JP"));
+        assert_eq!(iso("SF").as_deref(), Some("ZA"));
+        // 未知码不得猜测。
+        assert_eq!(iso("ZZ"), None);
+        assert_eq!(iso("USA"), None);
+        assert_eq!(iso(""), None);
     }
 
     fn row_with(url: &str, title: &str, source: &str, precise: Option<&str>) -> String {

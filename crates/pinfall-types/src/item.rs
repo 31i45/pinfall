@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::ids::{DocId, PlaceId, PublisherId, SourceId};
+use crate::ids::{CountryCode, DocId, PlaceId, PublisherId, SourceId};
 use crate::lang::Lang;
 
 /// 发布时间质量：明确告知该时间是可精确到点的发布时刻，还是只有日期或批次。
@@ -63,6 +63,10 @@ pub struct GeoHint {
     pub lon: f32,
     /// 地名要素类型（如 `city`、`country`）。
     pub feature: Option<String>,
+    /// 来源给出的国家码（ISO 3166-1 alpha-2）；GDELT 的 FIPS 10-4 由采集层映射，
+    /// 认不出的码保留 `None`，不猜测。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<CountryCode>,
 }
 
 /// 规范化后的文档：URL、标题、时间与语言都已确定。
@@ -148,11 +152,22 @@ impl Deduper {
 }
 
 /// 地点锚定方法，决定基础置信度并参与解释。
+///
+/// `GeoHint*` 系列把「来源地理线索」拆成可解释的等级，避免再用一个笼统的
+/// `geo_hint` 同时表示「名称精确命中」与「50 公里外的最近城市」。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AnchorMethod {
-    /// 来源地理线索直接命中。
-    GeoHint,
+    /// 线索名称精确命中且来源国家码一致。
+    GeoHintExact,
+    /// 线索坐标落在城市 15 公里内且国家一致。
+    GeoHintNear,
+    /// 线索坐标落在城市 15 公里到线索半径之间（近似城市）。
+    GeoHintApprox,
+    /// 只能确定到国家（国家码、国家/行政区名称，或坐标离城市过远）。
+    GeoHintCountry,
+    /// 名称命中的城市与来源国家码冲突，且正文提供了该城市所属国家/省份上下文。
+    GeoHintConflict,
     /// 精确别名命中（含多语别名）。
     ExactAlias,
     /// 官方译名命中。
@@ -167,7 +182,11 @@ impl AnchorMethod {
     /// 方法基础置信度；消歧阶段在此基础上继续加权。
     pub const fn base_confidence(self) -> f32 {
         match self {
-            Self::GeoHint => 0.95,
+            Self::GeoHintExact => 0.95,
+            Self::GeoHintNear => 0.90,
+            Self::GeoHintApprox => 0.75,
+            Self::GeoHintCountry => 0.90,
+            Self::GeoHintConflict => 0.55,
             Self::ExactAlias => 0.90,
             Self::OfficialTranslation => 0.85,
             Self::PartialMatch => 0.60,
@@ -198,6 +217,9 @@ pub struct PlaceMention {
     pub method: AnchorMethod,
     /// 是否为低置信度上卷到国家后的结果。
     pub rolled_up: bool,
+    /// 名称命中的城市与来源国家码冲突（此时城市只在正文有上下文时以低置信保留）。
+    #[serde(default)]
+    pub country_conflict: bool,
 }
 
 /// 已完成地点锚定的文档。
@@ -216,8 +238,22 @@ mod tests {
 
     #[test]
     fn anchor_method_confidence_is_ordered() {
+        assert_eq!(AnchorMethod::GeoHintExact.base_confidence(), 0.95);
+        assert_eq!(AnchorMethod::GeoHintNear.base_confidence(), 0.90);
+        assert_eq!(AnchorMethod::GeoHintApprox.base_confidence(), 0.75);
+        assert_eq!(AnchorMethod::GeoHintCountry.base_confidence(), 0.90);
+        assert_eq!(AnchorMethod::GeoHintConflict.base_confidence(), 0.55);
         assert!(
-            AnchorMethod::GeoHint.base_confidence() > AnchorMethod::ExactAlias.base_confidence()
+            AnchorMethod::GeoHintExact.base_confidence()
+                > AnchorMethod::GeoHintNear.base_confidence()
+        );
+        assert!(
+            AnchorMethod::GeoHintNear.base_confidence()
+                > AnchorMethod::GeoHintApprox.base_confidence()
+        );
+        assert!(
+            AnchorMethod::GeoHintApprox.base_confidence()
+                > AnchorMethod::GeoHintConflict.base_confidence()
         );
         assert!(
             AnchorMethod::ExactAlias.base_confidence()
@@ -234,6 +270,26 @@ mod tests {
     }
 
     #[test]
+    fn geo_hint_country_is_optional_and_serialized_when_present() {
+        let hint = GeoHint {
+            name: "Tokyo".to_owned(),
+            lat: 35.6895,
+            lon: 139.6917,
+            feature: Some("city".to_owned()),
+            country: Some(CountryCode::new("JP").expect("合法")),
+        };
+        let json = serde_json::to_string(&hint).expect("序列化");
+        assert!(json.contains("\"country\":\"JP\""), "{json}");
+        let back: GeoHint = serde_json::from_str(&json).expect("反序列化");
+        assert_eq!(back, hint);
+
+        let legacy: GeoHint =
+            serde_json::from_str(r#"{"name":"Tokyo","lat":35.6895,"lon":139.6917,"feature":null}"#)
+                .expect("缺省国家码仍可解析");
+        assert_eq!(legacy.country, None);
+    }
+
+    #[test]
     fn place_mention_serializes_floats_with_four_decimals() {
         let mention = PlaceMention {
             place: PlaceId::Country(crate::ids::CountryCode::new("JP").expect("合法")),
@@ -244,6 +300,7 @@ mod tests {
             confidence: 0.9,
             method: AnchorMethod::ExactAlias,
             rolled_up: false,
+            country_conflict: false,
         };
         let json = serde_json::to_string(&mention).expect("序列化");
         assert!(json.contains("\"lat\":35.6895"), "{json}");

@@ -91,7 +91,7 @@ fn heat_cell(id: i64, lat: f32, lon: f32, heat: f32, state: HotState) -> HeatCel
 fn heat_field(cells: Vec<HeatCell>) -> HeatField {
     let mut field = HeatField {
         schema: HeatField::SCHEMA,
-        algo_version: "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0".to_owned(),
+        algo_version: "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0".to_owned(),
         window: window(),
         generated_at: Utc::now(),
         provenance: pinfall_types::Provenance {

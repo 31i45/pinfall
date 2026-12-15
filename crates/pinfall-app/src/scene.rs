@@ -482,7 +482,7 @@ mod tests {
         let theme = theme();
         let field = HeatField::empty(
             GeometryWindow::sample(),
-            "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0",
+            "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0",
             Utc::now(),
         );
         let start = Instant::now();
@@ -514,7 +514,7 @@ mod tests {
     fn empty_field_is_valid_and_has_no_heat_dots() {
         let field = HeatField::empty(
             GeometryWindow::sample(),
-            "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0",
+            "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0",
             Utc::now(),
         );
         let theme = theme();

@@ -132,6 +132,7 @@ fn keyword_places_are_sorted_and_deduplicated() {
         confidence: 0.9,
         method: AnchorMethod::ExactAlias,
         rolled_up: false,
+        country_conflict: false,
     };
 
     let mut first = doc_at(0, "东京地震", at(10));

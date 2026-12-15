@@ -40,6 +40,8 @@ struct Hint {
     lon: f32,
     #[serde(default)]
     feature: Option<String>,
+    #[serde(default)]
+    country: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,6 +50,8 @@ struct Expect {
     method: String,
     #[serde(default)]
     rolled_up: bool,
+    #[serde(default)]
+    confidence: Option<f32>,
 }
 
 fn fixture_path() -> PathBuf {
@@ -72,7 +76,11 @@ fn parse_place(raw: &str) -> PlaceId {
 
 fn parse_method(raw: &str) -> AnchorMethod {
     match raw {
-        "geo_hint" => AnchorMethod::GeoHint,
+        "geo_hint_exact" => AnchorMethod::GeoHintExact,
+        "geo_hint_near" => AnchorMethod::GeoHintNear,
+        "geo_hint_approx" => AnchorMethod::GeoHintApprox,
+        "geo_hint_country" => AnchorMethod::GeoHintCountry,
+        "geo_hint_conflict" => AnchorMethod::GeoHintConflict,
         "exact_alias" => AnchorMethod::ExactAlias,
         "official_translation" => AnchorMethod::OfficialTranslation,
         "partial_match" => AnchorMethod::PartialMatch,
@@ -117,6 +125,10 @@ fn build_doc(case: &Case) -> NormalizedDocument {
                 lat: hint.lat,
                 lon: hint.lon,
                 feature: hint.feature.clone(),
+                country: hint
+                    .country
+                    .as_deref()
+                    .map(|code| CountryCode::new(code).expect("金样国家码必须合法")),
             })
             .collect(),
     }
@@ -191,6 +203,14 @@ fn golden_titles() {
                     case.id, place, expected.rolled_up, mention.rolled_up
                 ));
             }
+            if let Some(confidence) = expected.confidence
+                && (mention.confidence - confidence).abs() > 1e-4
+            {
+                failures.push(format!(
+                    "{}：{:?} 置信度期望 {}，实际 {}",
+                    case.id, place, confidence, mention.confidence
+                ));
+            }
         }
     }
 
@@ -238,7 +258,8 @@ fn fullwidth_and_diacritics_are_tolerated() {
         .into_iter()
         .map(|mention| mention.place)
         .collect();
-    assert!(places.contains(&PlaceId::City(CityId::new(2_988_507).expect("Paris"))));
+    // 无上下文时 Paris 属歧义城市名，按 v3 规则上卷到国家，不再冒充精确城市。
+    assert!(places.contains(&PlaceId::Country(CountryCode::new("FR").expect("法国"))));
     assert!(places.contains(&PlaceId::City(CityId::new(3_448_439).expect("São Paulo"))));
 }
 

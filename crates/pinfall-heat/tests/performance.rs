@@ -58,6 +58,7 @@ fn synthetic_input() -> HeatInput {
                 confidence: 0.9,
                 method: AnchorMethod::ExactAlias,
                 rolled_up: false,
+                country_conflict: false,
             }],
         });
     }

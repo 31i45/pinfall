@@ -616,6 +616,7 @@ mod tests {
                 confidence: 0.9,
                 method: pinfall_types::AnchorMethod::ExactAlias,
                 rolled_up: false,
+                country_conflict: false,
             }],
         }
     }

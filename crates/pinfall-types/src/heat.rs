@@ -480,7 +480,11 @@ impl HeatField {
                     cell.breakdown.velocity_z
                 )));
             }
-            check_cell_baseline(&cell.baseline, cell.breakdown.velocity_z)?;
+            check_cell_baseline(
+                &cell.baseline,
+                cell.breakdown.velocity_z,
+                self.provenance.min_history_windows,
+            )?;
             if cell.state == HotState::Erupting
                 && !matches!(
                     cell.baseline.state_basis,
@@ -618,7 +622,14 @@ fn check_provenance(provenance: &Provenance, cells: &[HeatCell]) -> Result<()> {
 }
 
 /// 逐地点基线证据的自洽校验。
-fn check_cell_baseline(baseline: &CellBaseline, velocity_z: f32) -> Result<()> {
+///
+/// `min_history_windows` 来自 `provenance`：`Statistical`/`EventOnly` 必须达到该下限，
+/// `ThinHistory` 必须低于它。这样伪造的 `state_basis` 无法通过 `validate`。
+fn check_cell_baseline(
+    baseline: &CellBaseline,
+    velocity_z: f32,
+    min_history_windows: u32,
+) -> Result<()> {
     check_range(
         "baseline.mean_coverage",
         baseline.mean_coverage,
@@ -639,22 +650,30 @@ fn check_cell_baseline(baseline: &CellBaseline, velocity_z: f32) -> Result<()> {
     let consistent = match baseline.state_basis {
         StateBasis::NoBaseline => baseline.windows == 0 && baseline.zero_windows == 0,
         StateBasis::NoHistory => baseline.windows > 0 && baseline.zero_windows == baseline.windows,
-        StateBasis::ThinHistory => baseline.windows > 0 && baseline.zero_windows < baseline.windows,
-        StateBasis::Statistical => {
+        StateBasis::ThinHistory => {
             baseline.windows > 0
+                && baseline.zero_windows < baseline.windows
+                && baseline.windows < min_history_windows
+        }
+        StateBasis::Statistical => {
+            baseline.windows >= min_history_windows
                 && baseline.zero_windows < baseline.windows
                 && baseline.std_coverage > 0.0
         }
         StateBasis::EventOnly => {
-            baseline.windows > 0
+            baseline.windows >= min_history_windows
                 && baseline.zero_windows < baseline.windows
                 && baseline.std_coverage == 0.0
         }
     };
     if !consistent {
         return Err(Error::InvalidConfig(format!(
-            "baseline.state_basis={:?} 与 windows={} zero_windows={} std={} 矛盾",
-            baseline.state_basis, baseline.windows, baseline.zero_windows, baseline.std_coverage
+            "baseline.state_basis={:?} 与 windows={} zero_windows={} std={} min_history={} 矛盾",
+            baseline.state_basis,
+            baseline.windows,
+            baseline.zero_windows,
+            baseline.std_coverage,
+            min_history_windows
         )));
     }
     if baseline.std_coverage > 0.0 && baseline.z_saturated {
@@ -742,7 +761,7 @@ mod tests {
     use super::*;
     use crate::ids::{CityId, CountryCode};
 
-    const ALGO: &str = "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0";
+    const ALGO: &str = "heat-0.4.0+geo-0.3.0+kw-0.2.0+src-0.1.0";
 
     fn window() -> Window {
         use chrono::TimeZone;
@@ -976,6 +995,28 @@ mod tests {
         let mut field = field_with(vec![cell(place, "Japan", 0.5)]);
         field.provenance.time_quality.day_only = 1;
         assert!(matches!(field.validate(), Err(Error::InvalidConfig(_))));
+    }
+
+    #[test]
+    fn validate_rejects_forged_state_basis_against_min_history() {
+        let place = PlaceId::Country(CountryCode::new("JP").expect("合法"));
+        let mut item = cell(place.clone(), "Japan", 0.5);
+        item.baseline.windows = 5;
+        item.baseline.zero_windows = 0;
+        item.baseline.state_basis = StateBasis::Statistical;
+        let error = field_with(vec![item])
+            .validate()
+            .expect_err("历史窗口不足却声称统计显著必须失败");
+        assert!(error.to_string().contains("min_history=14"), "{error}");
+
+        let mut item = cell(place, "Japan", 0.5);
+        item.baseline.windows = 28;
+        item.baseline.zero_windows = 0;
+        item.baseline.state_basis = StateBasis::ThinHistory;
+        let error = field_with(vec![item])
+            .validate()
+            .expect_err("历史窗口充足却声称证据不足必须失败");
+        assert!(error.to_string().contains("min_history=14"), "{error}");
     }
 
     #[test]
