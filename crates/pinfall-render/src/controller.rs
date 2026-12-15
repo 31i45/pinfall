@@ -46,6 +46,8 @@ pub struct CameraController {
     camera: Camera,
     drag: Option<DragState>,
     last_click: Option<([f32; 2], f64)>,
+    /// 拖拽松手后是否继续滑动；减少动画时由上层关闭。
+    inertia_enabled: bool,
 }
 
 impl CameraController {
@@ -55,7 +57,23 @@ impl CameraController {
             camera,
             drag: None,
             last_click: None,
+            inertia_enabled: true,
         }
+    }
+
+    /// 开关拖拽惯性。关闭时立即清掉当前速度，松手即停。
+    ///
+    /// 这是「减少动画」在相机侧的入口：上层不必知道速度细节，只声明要不要惯性。
+    pub fn set_inertia_enabled(&mut self, enabled: bool) {
+        self.inertia_enabled = enabled;
+        if !enabled {
+            self.camera.stop_inertia();
+        }
+    }
+
+    /// 当前是否允许拖拽惯性。
+    pub fn inertia_enabled(&self) -> bool {
+        self.inertia_enabled
     }
 
     /// 当前相机。
@@ -174,10 +192,15 @@ impl CameraController {
         Ok(Some(ControlEvent::Click { screen }))
     }
 
-    /// 推进惯性；拖拽中不推进。返回是否仍在移动。
+    /// 推进惯性；拖拽中或关闭惯性时不推进。返回是否仍在移动。
     pub fn tick(&mut self, dt_s: f32) -> Result<bool> {
         if self.drag.is_some() {
             return Ok(false);
+        }
+        if !self.inertia_enabled {
+            self.camera.stop_inertia();
+            // 速度已清零：这次调用只承担参数校验，必然返回「没有移动」。
+            return self.camera.tick_inertia(dt_s);
         }
         self.camera.tick_inertia(dt_s)
     }
@@ -362,6 +385,34 @@ mod tests {
             })
         );
         assert_eq!(controller.zoom(), 1.0);
+    }
+
+    #[test]
+    fn disabled_inertia_stops_movement_on_release() {
+        let mut controller = make_controller();
+        assert!(controller.inertia_enabled());
+        controller.set_inertia_enabled(false);
+        assert!(!controller.inertia_enabled());
+        controller.camera_mut().set_zoom(2.0).expect("放大");
+        controller
+            .on_pointer_down([500.0, 300.0], 0.0)
+            .expect("按下");
+        controller
+            .on_pointer_move([460.0, 320.0], 16.0)
+            .expect("拖动");
+        controller
+            .on_pointer_up([460.0, 320.0], 20.0)
+            .expect("抬起");
+        let stopped_at = controller.camera().center_latlon();
+        for _ in 0..60 {
+            assert!(
+                !controller.tick(0.016).expect("关闭惯性后不再移动"),
+                "关闭惯性后不得继续滑动"
+            );
+        }
+        assert_eq!(controller.camera().center_latlon(), stopped_at);
+        // 参数校验不受开关影响。
+        assert!(controller.tick(f32::NAN).is_err());
     }
 
     #[test]

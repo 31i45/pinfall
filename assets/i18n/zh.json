@@ -48,7 +48,9 @@
     "exit": "退出"
   },
   "capability": {
-    "platform_not_implemented": "当前平台未实现"
+    "platform_not_implemented": "当前平台未实现",
+    "not_probed": "尚未探测",
+    "tray_creation_failed": "托盘创建失败"
   },
   "language": {
     "zh": "中文",
@@ -57,9 +59,21 @@
   "menu": {
     "more": "更多",
     "language": "语言",
+    "motion": "动效",
     "click_through": "浮窗点击穿透",
     "refresh": "立即刷新",
+    "open_library": "选择本地库…",
+    "restore_tray": "重新显示托盘图标",
     "exit": "退出 Pinfall"
+  },
+  "motion": {
+    "auto": "跟随系统",
+    "on": "减少动画",
+    "off": "保留动效"
+  },
+  "library": {
+    "open_title": "选择 Pinfall 本地库",
+    "filter_name": "Pinfall 本地库或快照"
   },
   "float": {
     "title": "Pinfall 浮窗",
@@ -89,6 +103,9 @@
     "refresh_running": "正在更新… 已用 {n} 秒",
     "refresh_cancelled": "已取消本次更新",
     "refresh_too_soon": "刚更新过，{n} 分钟后可手动刷新",
-    "effect_downgraded": "{effect} 已禁用：{reason}"
+    "effect_downgraded": "{effect} 已禁用：{reason}",
+    "tray_restored": "托盘图标已恢复",
+    "tray_restore_failed": "托盘图标仍不可用：{detail}",
+    "library_open_failed": "无法打开所选本地库：{detail}"
   }
 }

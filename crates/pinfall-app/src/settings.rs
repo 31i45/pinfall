@@ -120,12 +120,65 @@ pub struct EffectsSettings {
     pub click_through: bool,
 }
 
+/// 动效偏好：跟随系统、强制减少、强制保留全动。
+///
+/// `Auto` 读系统「动画效果」开关；`On`/`Off` 是用户的显式覆盖。写盘用
+/// `auto`/`on`/`off`，同时继续接受 M4.2 写出的布尔值（见 [`MotionChoice`] 的手写反序列化）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionChoice {
+    /// 跟随系统。
+    #[default]
+    Auto,
+    /// 强制减少动画。
+    On,
+    /// 强制保留全部动效。
+    Off,
+}
+
+impl MotionChoice {
+    /// 结合系统偏好得到本轮是否减少动画。
+    ///
+    /// 纯函数：`Auto` 完全由 `system_reduced` 决定，`On`/`Off` 忽略系统。
+    pub fn effective(self, system_reduced: bool) -> bool {
+        match self {
+            Self::Auto => system_reduced,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for MotionChoice {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            Named(String),
+            Legacy(bool),
+        }
+        match Repr::deserialize(deserializer)? {
+            Repr::Named(name) => match name.as_str() {
+                "auto" => Ok(Self::Auto),
+                "on" => Ok(Self::On),
+                "off" => Ok(Self::Off),
+                _ => Err(<D::Error as serde::de::Error>::custom(format!(
+                    "unknown motion mode: {name}"
+                ))),
+            },
+            // M4.2 的布尔值：true 表示用户要求减少动画，false 表示没有特别要求（跟随系统）。
+            Repr::Legacy(true) => Ok(Self::On),
+            Repr::Legacy(false) => Ok(Self::Auto),
+        }
+    }
+}
+
 /// 动效偏好。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MotionSettings {
-    /// 是否减少动画；M4.2 只持久化，读取留到 M4.3/M4.4。
-    pub reduced: bool,
+    /// 减少动画的策略（不是最终结果，最终结果由系统偏好合成）。
+    pub reduced: MotionChoice,
 }
 
 /// 持久化设置（v2 内存形态）。
@@ -391,7 +444,9 @@ mod tests {
                 always_on_top: true,
                 click_through: false,
             },
-            motion: MotionSettings { reduced: true },
+            motion: MotionSettings {
+                reduced: MotionChoice::On,
+            },
             tray_hint_shown: true,
             first_run_done: true,
         };
@@ -535,5 +590,67 @@ mod tests {
         assert_eq!(LanguageSetting::Auto.resolve(Some("fr-FR")), Language::En);
         assert_eq!(LanguageSetting::Auto.resolve(None), Language::En);
         assert_eq!(LanguageSetting::En.resolve(Some("zh-CN")), Language::En);
+    }
+
+    #[test]
+    fn motion_effective_policy_is_explicit() {
+        // Auto 完全跟随系统；On/Off 是用户覆盖，系统偏好被忽略。
+        assert!(MotionChoice::Auto.effective(true));
+        assert!(!MotionChoice::Auto.effective(false));
+        assert!(MotionChoice::On.effective(false));
+        assert!(MotionChoice::On.effective(true));
+        assert!(!MotionChoice::Off.effective(true));
+        assert!(!MotionChoice::Off.effective(false));
+        assert_eq!(MotionSettings::default().reduced, MotionChoice::Auto);
+    }
+
+    #[test]
+    fn motion_choice_accepts_named_and_legacy_boolean_forms() {
+        for (text, expected) in [
+            (
+                r#"{"schema": 2, "motion": {"reduced": "auto"}}"#,
+                MotionChoice::Auto,
+            ),
+            (
+                r#"{"schema": 2, "motion": {"reduced": "on"}}"#,
+                MotionChoice::On,
+            ),
+            (
+                r#"{"schema": 2, "motion": {"reduced": "off"}}"#,
+                MotionChoice::Off,
+            ),
+            // M4.2 写出的布尔形态必须继续可读。
+            (
+                r#"{"schema": 2, "motion": {"reduced": true}}"#,
+                MotionChoice::On,
+            ),
+            (
+                r#"{"schema": 2, "motion": {"reduced": false}}"#,
+                MotionChoice::Auto,
+            ),
+        ] {
+            let settings = Settings::from_json(text).expect("动效设置必须可读");
+            assert_eq!(settings.motion.reduced, expected, "{text}");
+        }
+
+        // 写盘统一成字符串，不再回写布尔值。
+        let text = Settings {
+            motion: MotionSettings {
+                reduced: MotionChoice::Off,
+            },
+            ..Settings::default()
+        }
+        .to_json()
+        .expect("序列化");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("合法 JSON");
+        assert_eq!(value["motion"]["reduced"], serde_json::json!("off"));
+    }
+
+    #[test]
+    fn unknown_motion_mode_is_rejected() {
+        let error = Settings::from_json(r#"{"schema": 2, "motion": {"reduced": "sometimes"}}"#)
+            .expect_err("未知动效策略必须显式失败");
+        assert!(matches!(error, SettingsError::Json(_)));
+        assert!(error.to_string().contains("sometimes"), "{error}");
     }
 }

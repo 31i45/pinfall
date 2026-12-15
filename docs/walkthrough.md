@@ -893,8 +893,9 @@ PNG 导出与语言设置；重复 clear 返回成功且 `removed=0`。随包隐
 修复：`pinfall-platform` 新增 `apply_opacity(hwnd, alpha)`，由 app 从
 `eframe::Frame::window_handle()` 取到主窗 HWND，在特效变化后的两帧内补写
 `WS_EX_LAYERED` + `SetLayeredWindowAttributes`；`TRANSPARENT_ALPHA = 216`（约 85%）。
-这是全仓唯一一处 `unsafe`（函数级 `#[allow(unsafe_code)]` + 安全说明），
+这是当时全仓唯一一处 `unsafe`（函数级 `#[allow(unsafe_code)]` + 安全说明），
 因为该 Win32 调用没有安全封装，而其余三项特效都能走 eframe 视口命令。
+该函数已随窗口透明开关一起删除；当前的 `unsafe` 清单见 README「桌面体验」一节。
 写入失败会显示「窗口特效应用失败：{detail}」，不会静默保持不透明。
 
 复验（release 新构建，`--db` 真实三窗口库）：点「窗口透明」后

@@ -13,10 +13,14 @@ use eframe::egui::{
     RichText, Sense, Stroke, StrokeKind, Ui, ViewportBuilder, ViewportCommand, WindowLevel, pos2,
     vec2,
 };
-use pinfall_platform::{DesktopCapabilities, Tray, TrayCommand, TrayLabels, WindowEffects};
+use pinfall_platform::instance::WINDOW_TITLE;
+use pinfall_platform::{
+    Capability, DesktopCapabilities, Instance, Tray, TrayCommand, TrayLabels, UnavailableReason,
+    WindowEffects, acquire_instance, open_file, reduced_motion,
+};
 use pinfall_render::{
-    BaseLayer, Camera, CameraController, DotPitch, HeatScene, PickConfig, PickHit, PickTarget,
-    Rgba8, SceneFrame, Theme, Viewport, pick_with_config, sample_step,
+    BaseLayer, Camera, CameraController, DotPitch, HeatScene, Motion, PickConfig, PickHit,
+    PickTarget, Rgba8, SceneFrame, Theme, Viewport, pick_with_config, sample_step,
 };
 use pinfall_types::{HeatCell, HeatField, HeatFieldSource, PlaceId, Window};
 
@@ -27,7 +31,7 @@ use crate::i18n::{I18n, Labels, Language, fill};
 use crate::live_boot::{LiveBoot, LiveFailure};
 use crate::map_gpu::MapSurface;
 use crate::refresh::{RefreshScheduler, Trigger};
-use crate::settings::{LanguageSetting, Settings};
+use crate::settings::{LanguageSetting, MotionChoice, Settings};
 use crate::source::{DemoSource, FileSource, StoreSource};
 use crate::windows::select_window;
 
@@ -130,6 +134,21 @@ pub struct RunOptions {
 /// 而不是网络）；库里没有可用快照时才退到加载层。两种情况下采集子进程都在启动时立刻
 /// 开始，区别只是界面先显示地图还是先显示进度。
 pub fn run(options: RunOptions) -> Result<(), Box<dyn std::error::Error>> {
+    // 单实例必须在加载数据、启动采集子进程和建窗之前判定：第二个实例不建窗、不采集，
+    // 只负责把已有主窗还原到前台，然后以成功码退出。
+    //
+    // 取舍：即使第二个实例带的是**不同的 `--db`**，也先激活已有实例并退出，不会另开
+    // 一个窗口去看第二个库。常驻应用同时只能有一份状态写盘，静默开第二个实例会带来
+    // 两份托盘图标与两条采集进程；换库请用主窗溢出菜单的「选择本地库」。
+    let instance = acquire_instance(WINDOW_TITLE);
+    if let Some(warning) = instance.warning() {
+        tracing::warn!(%warning, "单实例互斥量不可用，按主实例继续启动");
+    }
+    if matches!(&instance, Instance::Secondary) {
+        tracing::info!("已有 Pinfall 实例，已请求激活主窗并退出");
+        return Ok(());
+    }
+
     let live_db = if options.live {
         Some(
             options
@@ -470,6 +489,12 @@ enum Action {
     SetFloatOpen(bool),
     /// 切换浮窗点击穿透（默认可交互）。
     ToggleFloatClickThrough,
+    /// 切换动效策略。
+    SetMotion(MotionChoice),
+    /// 选择本地库并接管。
+    OpenLibrary,
+    /// 重建托盘图标。
+    RetryTray,
     Select(Option<PlaceId>),
     DismissNotice,
     /// 溢出菜单里的「立即刷新」。
@@ -526,6 +551,10 @@ pub struct PinfallApp {
     effects_requested: WindowEffects,
     effects: WindowEffects,
     tray: Option<Tray>,
+    /// 托盘最近一次创建失败的原因；`Some` 时顶栏常驻一个警告标记，直到重建成功。
+    tray_error: Option<String>,
+    /// 本轮是否减少动画（系统偏好与用户策略合成后的结果）。
+    reduced_motion: bool,
     visible: bool,
     allow_exit: bool,
     float_open: bool,
@@ -572,8 +601,14 @@ struct TopBarContext<'a> {
     float_click_through: bool,
     /// 是否提供「立即刷新」。
     can_refresh: bool,
+    /// 托盘是否真的建起来了；没有时菜单给出重建入口。
+    has_tray: bool,
+    /// 当前动效策略（菜单勾选状态）。
+    motion: MotionChoice,
     /// 设置写盘失败时的持久标记文案（已填充原因），`None` 表示没有未保存状态。
     settings_unsaved: Option<String>,
+    /// 托盘不可用的持久标记文案（已填充原因），`None` 表示托盘正常。
+    tray_problem: Option<String>,
 }
 
 impl PinfallApp {
@@ -602,29 +637,40 @@ impl PinfallApp {
         let surface = MapSurface::new(render_state, prepared.theme.clone())?;
 
         let labels = i18n.labels();
-        let tray_labels = build_tray_labels(labels);
-        let wake_ctx = cc.egui_ctx.clone();
-        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || wake_ctx.request_repaint());
-        let tray = match Tray::new(
-            &tray_labels,
+        // 托盘能力以**真实创建结果**为准：探测阶段只能报「未探测」，这里回填。
+        let mut capabilities = prepared.capabilities;
+        let (tray, tray_error) = match create_tray(
+            &cc.egui_ctx,
+            &prepared.theme,
+            labels,
             WindowEffects::default(),
-            color(prepared.theme.palette.accent).to_array(),
-            wake,
         ) {
-            Ok(tray) => Some(tray),
-            Err(error) => {
-                notices.push(fill(
-                    &labels.status.tray_unavailable,
-                    &[("detail", &error.to_string())],
-                ));
-                None
+            Ok(tray) => {
+                capabilities.tray = Capability::Supported;
+                (Some(tray), None)
+            }
+            Err(detail) => {
+                capabilities.tray = Capability::Unavailable(UnavailableReason::TrayCreationFailed);
+                let message = fill(&labels.status.tray_unavailable, &[("detail", &detail)]);
+                notices.push(message.clone());
+                (None, Some(message))
             }
         };
+        let system_reduced = reduced_motion();
+        let reduced = prepared.settings.motion.reduced.effective(system_reduced);
+        tracing::info!(
+            reduced,
+            system_reduced,
+            choice = ?prepared.settings.motion.reduced,
+            "motion policy resolved"
+        );
 
         let now = Instant::now();
         let mut camera = CameraController::new(Camera::new(
             Viewport::new(1.0, 1.0, 1.0).expect("占位视口合法"),
         ));
+        // 减少动画时拖拽不起惯性：松手即停，避免长距离滑动。
+        camera.set_inertia_enabled(!reduced);
         // 相机中心会被视口夹取，而首帧之前只有占位视口；恢复动作留到拿到真实视口后。
         let saved_camera = prepared.settings.camera;
         let camera_restore = Some((saved_camera.lat, saved_camera.lon, saved_camera.zoom));
@@ -663,7 +709,7 @@ impl PinfallApp {
             cjk_installed,
             source: prepared.source,
             grid: prepared.grid,
-            capabilities: prepared.capabilities,
+            capabilities,
             field: prepared.field,
             stored_at: prepared.stored_at,
             has_data,
@@ -685,6 +731,8 @@ impl PinfallApp {
             effects_requested,
             effects: WindowEffects::default(),
             tray,
+            tray_error,
+            reduced_motion: reduced,
             visible: true,
             allow_exit: false,
             float_open,
@@ -1082,6 +1130,7 @@ impl PinfallApp {
         let mut exit = false;
         let mut demo = false;
         let mut cancel = false;
+        let mut open_library = false;
         let elapsed = self.live_started.elapsed().as_secs();
         let first_run = !self.settings.first_run_done;
         CentralPanel::default()
@@ -1116,6 +1165,10 @@ impl PinfallApp {
                             if ui.button(&labels.status.live_demo).clicked() {
                                 demo = true;
                             }
+                            // 采集失败但用户本地已有库时，直接选库比等网络更靠谱。
+                            if ui.button(&labels.menu.open_library).clicked() {
+                                open_library = true;
+                            }
                             if ui.button(&labels.status.live_exit).clicked() {
                                 exit = true;
                             }
@@ -1136,6 +1189,9 @@ impl PinfallApp {
         }
         if demo {
             self.use_demo();
+        }
+        if open_library {
+            self.open_library();
         }
         if exit {
             self.allow_exit = true;
@@ -1320,6 +1376,94 @@ impl PinfallApp {
         self.mark_settings_dirty();
     }
 
+    /// 切换动效策略：立即重算 effective 结果并重建场景，同时同步相机惯性。
+    ///
+    /// 不重算就不会生效——`HeatScene` 在构建时固化 `Motion`，光改设置只会在下次换窗口
+    /// 时生效，属于「UI 宣称了一个没发生的状态」。
+    fn set_motion(&mut self, ctx: &egui::Context, choice: MotionChoice) {
+        if self.settings.motion.reduced == choice {
+            return;
+        }
+        self.settings.motion.reduced = choice;
+        self.mark_settings_dirty();
+        let reduced = choice.effective(reduced_motion());
+        self.reduced_motion = reduced;
+        self.camera.set_inertia_enabled(!reduced);
+        // 强制重建场景：同一份数据也要按新动效重新采样。
+        self.scene_generation = 0;
+        self.heat_scene = None;
+        ctx.request_repaint();
+    }
+
+    /// 选择本地库：对话框只负责给路径，真正的接手走 [`Self::adopt_path`]。
+    fn open_library(&mut self) {
+        let labels = self.labels().clone();
+        match open_file(
+            None,
+            &labels.library.open_title,
+            &labels.library.filter_name,
+            &["sqlite", "sqlite3", "db", "json"],
+        ) {
+            Ok(Some(path)) => self.adopt_path(path),
+            Ok(None) => {}
+            Err(error) => self.report_library_error(&error.to_string()),
+        }
+    }
+
+    /// 读取用户选中的本地库并接管。
+    ///
+    /// 取舍：用户显式选库就退出自动刷新——库已经由用户决定，再让后台采集覆盖它
+    /// 等于无视用户选择；要恢复自动刷新请重启（默认实时模式）。
+    fn adopt_path(&mut self, path: PathBuf) {
+        match Prepared::load(RunOptions {
+            db: Some(path.clone()),
+            ..RunOptions::default()
+        }) {
+            Ok(prepared) => {
+                self.cancel_refresh();
+                self.refresh = None;
+                self.live_loading = None;
+                self.scheduler = None;
+                self.live_db = Some(path);
+                self.adopt(prepared);
+            }
+            Err(error) => self.report_library_error(&error.to_string()),
+        }
+    }
+
+    /// 本地库读取失败：有图时只加一条可关闭提示，没图时进错误层（那里还有重试与退出）。
+    fn report_library_error(&mut self, detail: &str) {
+        let template = self.labels().status.library_open_failed.clone();
+        let message = fill(&template, &[("detail", detail)]);
+        if self.has_data {
+            self.notice = Some(message);
+        } else {
+            self.live_error = Some(message);
+        }
+    }
+
+    /// 重建托盘图标：成功则恢复 `has_tray`，失败则留下持久警告并保持关闭即退出。
+    fn retry_tray(&mut self, ctx: &egui::Context) {
+        if self.tray.is_some() {
+            return;
+        }
+        match create_tray(ctx, &self.theme, self.labels(), self.effects) {
+            Ok(tray) => {
+                self.tray = Some(tray);
+                self.tray_error = None;
+                self.capabilities.tray = Capability::Supported;
+                self.notice = Some(self.labels().status.tray_restored.clone());
+            }
+            Err(detail) => {
+                self.capabilities.tray =
+                    Capability::Unavailable(UnavailableReason::TrayCreationFailed);
+                let template = self.labels().status.tray_restore_failed.clone();
+                self.tray_error = Some(fill(&template, &[("detail", &detail)]));
+            }
+        }
+        ctx.request_repaint();
+    }
+
     /// 记录浮窗当前位置；落盘交给统一的 600ms 防抖，写失败由持久标记提示。
     fn save_float_position(&mut self) {
         let Some(position) = self.float_position else {
@@ -1341,6 +1485,9 @@ impl PinfallApp {
             Action::SetLanguage(language) => self.switch_language(ctx, language),
             Action::SetFloatOpen(open) => self.set_float_open(open),
             Action::ToggleFloatClickThrough => self.toggle_float_click_through(),
+            Action::SetMotion(choice) => self.set_motion(ctx, choice),
+            Action::OpenLibrary => self.open_library(),
+            Action::RetryTray => self.retry_tray(ctx),
             Action::Select(place) => self.select(place),
             Action::DismissNotice => self.notice = None,
             Action::RefreshNow => self.manual_refresh(),
@@ -1370,7 +1517,12 @@ impl PinfallApp {
         // 场景只认能锚到陆地的热点：真实数据里个别岛国小于单格，锚不到时
         // 若整帧报错会让整张地图变空，这里先按渲染层同样的 4 格容差筛掉。
         let current = self.anchored(&self.field);
-        match HeatScene::new(&self.grid.map, None, &current, self.theme.motion, now_ms) {
+        let motion = if self.reduced_motion {
+            Motion::instant()
+        } else {
+            self.theme.motion
+        };
+        match HeatScene::new(&self.grid.map, None, &current, motion, now_ms) {
             Ok(scene) => {
                 self.heat_scene = Some(scene);
             }
@@ -1427,7 +1579,10 @@ impl PinfallApp {
                 float_open: self.float_open,
                 float_click_through: self.float_click_through,
                 can_refresh: self.scheduler.is_some() && self.has_data,
+                has_tray: self.tray.is_some(),
+                motion: self.settings.motion.reduced,
                 settings_unsaved,
+                tray_problem: self.tray_error.clone(),
             },
         )
     }
@@ -1475,14 +1630,19 @@ impl PinfallApp {
                         );
                         ui.add_space(4.0);
                         freshness_badge(ui, bar.freshness.freshness, theme, labels);
-                        if let Some(text) = &bar.settings_unsaved {
+                        // 设置写盘失败、托盘不可用都必须是持久可见的状态，而不是闪一次提示。
+                        let warnings: Vec<&str> = [&bar.settings_unsaved, &bar.tray_problem]
+                            .into_iter()
+                            .filter_map(|warning| warning.as_deref())
+                            .collect();
+                        if !warnings.is_empty() {
                             ui.add_space(4.0);
                             ui.label(
                                 RichText::new("⚠")
                                     .font(caption_font(theme))
                                     .color(color(theme.palette.heat_high)),
                             )
-                            .on_hover_text(text.as_str());
+                            .on_hover_text(warnings.join("\n"));
                         }
                     });
                 },
@@ -1501,7 +1661,8 @@ impl PinfallApp {
         action
     }
 
-    /// 顶栏右侧只剩溢出菜单：语言、浮窗开关、浮窗点击穿透、立即刷新与退出。
+    /// 顶栏右侧只剩溢出菜单：语言、动效、选择本地库、浮窗开关、浮窗点击穿透、
+    /// 托盘重建（仅托盘不可用时）、立即刷新与退出。
     ///
     /// 抽成独立函数是为了直接断言「内容宽度不超过分配宽度」：`right_to_left` 布局在
     /// 内容超宽时会向左侧溢出，仅看顶栏右边界发现不了。
@@ -1529,7 +1690,24 @@ impl PinfallApp {
                         }
                     }
                 });
+                ui.menu_button(&labels.menu.motion, |ui| {
+                    for choice in [MotionChoice::Auto, MotionChoice::On, MotionChoice::Off] {
+                        let active = bar.motion == choice;
+                        if ui
+                            .selectable_label(active, labels.motion_name(choice))
+                            .clicked()
+                        {
+                            menu_action = Some(Action::SetMotion(choice));
+                            ui.close();
+                        }
+                    }
+                });
                 ui.separator();
+                // 打开本地库：用户显式换库后由主窗接管，不再跟着自动刷新跑。
+                if ui.button(&labels.menu.open_library).clicked() {
+                    menu_action = Some(Action::OpenLibrary);
+                    ui.close();
+                }
                 let float_text = if bar.float_open {
                     &labels.float.close
                 } else {
@@ -1544,6 +1722,11 @@ impl PinfallApp {
                     .clicked()
                 {
                     menu_action = Some(Action::ToggleFloatClickThrough);
+                    ui.close();
+                }
+                // 托盘没建起来时给一条明确的恢复路径，而不是让用户去重启应用。
+                if !bar.has_tray && ui.button(&labels.menu.restore_tray).clicked() {
+                    menu_action = Some(Action::RetryTray);
                     ui.close();
                 }
                 if bar.can_refresh {
@@ -2732,6 +2915,30 @@ fn build_tray_labels(labels: &Labels) -> TrayLabels {
     }
 }
 
+/// 创建托盘；启动与「重新显示托盘图标」共用同一条路径，避免两处行为不一致。
+///
+/// 失败原因直接返回给调用方：能力状态与提示文案都由调用方按真实结果决定。
+///
+/// explorer 重启（`TaskbarCreated`）不需要我们额外处理：`tray-icon` 0.28 在
+/// `platform_impl/windows/mod.rs` 里自己注册了该消息并在收到后重新 `Shell_NotifyIcon`
+/// （`S_U_TASKBAR_RESTART` 分支），这里只负责创建失败时的重建入口。
+fn create_tray(
+    ctx: &egui::Context,
+    theme: &Theme,
+    labels: &Labels,
+    effects: WindowEffects,
+) -> std::result::Result<Tray, String> {
+    let wake_ctx = ctx.clone();
+    let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || wake_ctx.request_repaint());
+    Tray::new(
+        &build_tray_labels(labels),
+        effects,
+        color(theme.palette.accent).to_array(),
+        wake,
+    )
+    .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2796,13 +3003,28 @@ mod tests {
             for text in [
                 &labels.menu.more,
                 &labels.menu.language,
+                &labels.menu.motion,
                 &labels.menu.click_through,
                 &labels.menu.refresh,
+                &labels.menu.open_library,
+                &labels.menu.restore_tray,
                 &labels.menu.exit,
                 &labels.float.toggle,
                 &labels.float.close,
+                &labels.library.open_title,
+                &labels.library.filter_name,
             ] {
                 assert!(!text.is_empty(), "{language:?} 菜单文案不可为空");
+            }
+            for choice in [MotionChoice::Auto, MotionChoice::On, MotionChoice::Off] {
+                assert!(!labels.motion_name(choice).is_empty());
+            }
+            for reason in [
+                UnavailableReason::PlatformNotImplemented,
+                UnavailableReason::NotProbed,
+                UnavailableReason::TrayCreationFailed,
+            ] {
+                assert!(!labels.capability_reason(reason).is_empty());
             }
             for item in [Language::Zh, Language::En] {
                 assert!(!labels.language_name(item).is_empty());
@@ -2860,7 +3082,10 @@ mod tests {
                                     float_open: false,
                                     float_click_through: false,
                                     can_refresh: true,
+                                    has_tray: true,
+                                    motion: MotionChoice::Auto,
                                     settings_unsaved: None,
+                                    tray_problem: None,
                                 };
                                 let _ = PinfallApp::top_bar_ui(ui, &bar);
                                 painted = ui.min_rect();
@@ -3051,6 +3276,16 @@ mod tests {
         let text = format_window(i18n.labels(), &field.window);
         assert!(text.contains("UTC"));
         assert!(text.contains("→"));
+    }
+
+    #[test]
+    fn window_title_matches_the_single_instance_lookup_key() {
+        // `FindWindowW(None, WINDOW_TITLE)` 是第二实例找主窗的唯一线索：
+        // 两种语言的窗口标题都必须等于这个常量，否则激活会静默失效。
+        for language in [Language::Zh, Language::En] {
+            let i18n = I18n::embedded(language).expect("文案");
+            assert_eq!(i18n.labels().app.title, WINDOW_TITLE, "{language:?}");
+        }
     }
 
     #[test]

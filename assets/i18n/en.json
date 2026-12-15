@@ -48,7 +48,9 @@
     "exit": "Exit"
   },
   "capability": {
-    "platform_not_implemented": "not implemented on this platform"
+    "platform_not_implemented": "not implemented on this platform",
+    "not_probed": "not probed yet",
+    "tray_creation_failed": "tray creation failed"
   },
   "language": {
     "zh": "中文",
@@ -57,9 +59,21 @@
   "menu": {
     "more": "More",
     "language": "Language",
+    "motion": "Motion",
     "click_through": "Float click-through",
     "refresh": "Refresh now",
+    "open_library": "Choose local library…",
+    "restore_tray": "Show tray icon again",
     "exit": "Quit Pinfall"
+  },
+  "motion": {
+    "auto": "Follow system",
+    "on": "Reduce motion",
+    "off": "Full motion"
+  },
+  "library": {
+    "open_title": "Choose a Pinfall library",
+    "filter_name": "Pinfall library or snapshot"
   },
   "float": {
     "title": "Pinfall float",
@@ -89,6 +103,9 @@
     "refresh_running": "Updating… {n}s elapsed",
     "refresh_cancelled": "This update was cancelled",
     "refresh_too_soon": "Updated recently; you can refresh manually in {n} min",
-    "effect_downgraded": "{effect} disabled: {reason}"
+    "effect_downgraded": "{effect} disabled: {reason}",
+    "tray_restored": "Tray icon restored",
+    "tray_restore_failed": "Tray icon still unavailable: {detail}",
+    "library_open_failed": "Could not open the selected library: {detail}"
   }
 }

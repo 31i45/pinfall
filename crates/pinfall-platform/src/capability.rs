@@ -33,6 +33,13 @@ impl PlatformSupport {
 pub enum UnavailableReason {
     /// 当前平台尚未实现该能力（macOS / Linux 桩）。
     PlatformNotImplemented,
+    /// 需要运行时创建的资源还没被创建，探测阶段不能声称可用。
+    ///
+    /// 托盘属于这一类：`TrayIcon` 能不能建出来只有创建那一刻才知道，启动探测
+    /// 必须先报「未探测」，由 app 用真实创建结果回填。
+    NotProbed,
+    /// 运行时创建失败（例如本次会话没有通知区域）。
+    TrayCreationFailed,
 }
 
 /// 单个能力的探测结果。
@@ -73,13 +80,14 @@ impl DesktopCapabilities {
 
 #[cfg(target_os = "windows")]
 mod imp {
-    use super::{Capability, DesktopCapabilities, PlatformSupport};
+    use super::{Capability, DesktopCapabilities, PlatformSupport, UnavailableReason};
 
-    /// Windows 探测：托盘与窗口特效由 wgpu + eframe + tray-icon 组合保证。
+    /// Windows 探测：置顶与点击穿透由 eframe 视口命令保证，可以直接报可用；
+    /// 托盘必须等 `TrayIcon` 真正建出来，这里只能报「未探测」。
     pub(super) fn probe() -> DesktopCapabilities {
         DesktopCapabilities {
             platform: PlatformSupport::Windows,
-            tray: Capability::Supported,
+            tray: Capability::Unavailable(UnavailableReason::NotProbed),
             always_on_top: Capability::Supported,
             click_through: Capability::Supported,
         }
@@ -169,14 +177,13 @@ mod tests {
     fn real_probe_never_guesses_silently() {
         let caps = DesktopCapabilities::probe();
         assert_eq!(caps.platform, PlatformSupport::Windows);
-        for capability in [caps.tray, caps.always_on_top, caps.click_through] {
-            match capability {
-                Capability::Supported => {}
-                Capability::Unavailable(reason) => {
-                    assert_eq!(reason, UnavailableReason::PlatformNotImplemented);
-                }
-            }
-        }
+        // 托盘只有在 `TrayIcon` 建出来之后才算可用：探测阶段必须报未探测。
+        assert_eq!(
+            caps.tray,
+            Capability::Unavailable(UnavailableReason::NotProbed)
+        );
+        assert_eq!(caps.always_on_top, Capability::Supported);
+        assert_eq!(caps.click_through, Capability::Supported);
     }
 
     #[test]

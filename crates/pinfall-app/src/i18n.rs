@@ -7,6 +7,8 @@ use serde::Deserialize;
 
 use pinfall_platform::{EffectKind, UnavailableReason};
 
+use crate::settings::MotionChoice;
+
 const ZH_JSON: &str = include_str!("../../../assets/i18n/zh.json");
 const EN_JSON: &str = include_str!("../../../assets/i18n/en.json");
 
@@ -75,6 +77,10 @@ pub struct Labels {
     pub language: LanguageLabels,
     /// 顶栏溢出菜单。
     pub menu: MenuLabels,
+    /// 动效策略名称。
+    pub motion: MotionLabels,
+    /// 本地库选择对话框。
+    pub library: LibraryLabels,
     /// 桌面浮窗。
     pub float: FloatLabels,
     /// 状态与错误提示。
@@ -199,6 +205,10 @@ pub struct TrayText {
 pub struct CapabilityLabels {
     /// 平台未实现。
     pub platform_not_implemented: String,
+    /// 尚未探测（需要运行时创建的资源）。
+    pub not_probed: String,
+    /// 运行时创建失败。
+    pub tray_creation_failed: String,
 }
 
 /// 语言名称。
@@ -219,12 +229,40 @@ pub struct MenuLabels {
     pub more: String,
     /// 语言子菜单。
     pub language: String,
+    /// 动效子菜单。
+    pub motion: String,
     /// 浮窗点击穿透开关。
     pub click_through: String,
     /// 立即刷新。
     pub refresh: String,
+    /// 选择本地库。
+    pub open_library: String,
+    /// 重新显示托盘图标。
+    pub restore_tray: String,
     /// 退出 Pinfall。
     pub exit: String,
+}
+
+/// 动效策略名称。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MotionLabels {
+    /// 跟随系统。
+    pub auto: String,
+    /// 强制减少动画。
+    pub on: String,
+    /// 强制保留全部动效。
+    pub off: String,
+}
+
+/// 本地库选择对话框文案。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryLabels {
+    /// 对话框标题。
+    pub open_title: String,
+    /// 文件类型过滤器名称。
+    pub filter_name: String,
 }
 
 /// 浮窗文案。
@@ -289,6 +327,12 @@ pub struct StatusLabels {
     pub refresh_too_soon: String,
     /// 特效降级模板，含 `{effect}` 与 `{reason}`。
     pub effect_downgraded: String,
+    /// 托盘图标已恢复。
+    pub tray_restored: String,
+    /// 托盘图标仍不可用（持久提示），含 `{detail}`。
+    pub tray_restore_failed: String,
+    /// 本地库读取失败模板，含 `{detail}`。
+    pub library_open_failed: String,
 }
 
 impl Labels {
@@ -296,6 +340,17 @@ impl Labels {
     pub fn capability_reason(&self, reason: UnavailableReason) -> &str {
         match reason {
             UnavailableReason::PlatformNotImplemented => &self.capability.platform_not_implemented,
+            UnavailableReason::NotProbed => &self.capability.not_probed,
+            UnavailableReason::TrayCreationFailed => &self.capability.tray_creation_failed,
+        }
+    }
+
+    /// 动效策略名称。
+    pub fn motion_name(&self, choice: MotionChoice) -> &str {
+        match choice {
+            MotionChoice::Auto => &self.motion.auto,
+            MotionChoice::On => &self.motion.on,
+            MotionChoice::Off => &self.motion.off,
         }
     }
 
