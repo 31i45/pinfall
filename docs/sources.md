@@ -690,5 +690,7 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
       三个源因此同时进入 app 预设。
     - **仍未验证**：三源真实响应拿不到（TLS 握手中断），回放夹具是手工构造；三语分词只在
       离线文本上验证，没有用真实法语/德语/西语新闻语料做关键词质量评估；Windows 真机未复测。
+    - **本轮明确不实施**：ja / ru / ar / pt 等其它语言不扩 `Lang`，逐条理由与前置条件
+      记在 [backlog.md](backlog.md) §14.1。
 
 
