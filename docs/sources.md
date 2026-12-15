@@ -617,7 +617,8 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
     `pinfall-cli build --window day --live --sources <TEST-NET 版配置>`）上把全部来源换成
     `192.0.2.0/24` 不可路由地址（每次请求约 5 秒后 EOF，不是完整的 10 秒超时）：
     app 版 20 源 / 4 路 **25.92 秒**、full 版 43 源 / 8 路 **31.18 秒**，两次都因全部来源
-    失败而以退出码 1 结束（符合「一个都没完成必须报错」）。真实网络下的 DNS、TLS、媒体站
+    失败而以退出码 1 结束（符合「一个都没完成必须报错」）。M6.5 后 app 为 23 源 / 4 路
+    **30.67 秒**（同法复测，见第 17 条），full 为 46 源。真实网络下的 DNS、TLS、媒体站
     慢响应与 20MB 级 GDELT zip 不在此测量范围内，仍需真机压测。
 12. **`science` / `nature` 是 RSS 1.0（RDF），真实样本已实测可解析（M6.4）**：2026-12-15 用
     curl 采样（UA 同配置），`feed-rs` 3.1.0 按 XML 根元素 `RDF` 分发到 RSS 1.0 解析器

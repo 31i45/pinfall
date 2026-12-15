@@ -1,3 +1,6 @@
+#Requires -Version 7.0
+# 依赖 PowerShell 7：`utf8NoBOM` 编码、[IO.Path]::GetRelativePath 与
+# ZipArchiveEntry.LastWriteTime 的 UTC 赋值在 Windows PowerShell 5.1 上不可用。
 [CmdletBinding()]
 param()
 

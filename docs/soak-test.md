@@ -78,7 +78,8 @@
 | `-StopTimeoutSeconds` | `15` | 关闭请求后等待退出的上限 |
 
 固定启动命令行只有一种形态：`pinfall-app.exe --db "<源库>"`。应用现在也接受 `--live`
-并把不带数据路径的启动默认为实时模式，但实时模式会调用 `pinfall-cli.exe` 联网采集，
+并把不带数据路径的启动默认为实时模式，但实时模式会由同一个 `pinfall-app.exe`
+分派 CLI（`--internal-cli`）联网采集，
 **不作为浸泡对象**；`--demo` 只用于短时性能测量，也不作为浸泡对象。浸泡只测“打开已有
 真实库后的空闲驻留”，避免把网络与采集进程混进 CPU/内存/TCP 指标。
 
@@ -313,7 +314,7 @@ Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'pinfall-read-only-v1-*'
 
 - `pinfall-app` 接受 `--live`、`--demo`、`--db PATH`、单个 fixture 路径；数据源分别是
   实时采集（默认，无参数时）、内嵌演示、SQLite 本地库（`.sqlite`/`.sqlite3`/`.db`）与 JSON 快照。
-- 默认实时模式会启动同目录 `pinfall-cli.exe`，把库写到
+- 默认实时模式会由同一个 `pinfall-app.exe` 分派 CLI（`--internal-cli`）采集，把库写到
   `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`；浸泡必须用 `--db` 指向固定真实库，
   不要让实时采集进程参与采样。
 - 本地库以 `Store::open_read_only` 打开：先流式复制主库与 `-wal`/`-journal` 到私有临时目录，

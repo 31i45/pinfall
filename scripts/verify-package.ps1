@@ -1,9 +1,16 @@
+#Requires -Version 7.0
+# 依赖 PowerShell 7：`utf8NoBOM` 编码与 [IO.Path]::GetRelativePath
+# 在 Windows PowerShell 5.1 上不可用。
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Zip,
     [Parameter(Mandatory = $true)][string]$Work,
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
-    [string]$ExpectedBuildDigest = '73f9bc2acb804ddad49a4ec54558706bced4ff60fde06f376125b41e50865e45'
+    # 离线 demo 的 canonical 摘要会随算法版本变化：M6.5 把 kw 段升到 0.3.0 后必须重算。
+    # 2026-12-15 用同一份离线夹具在 Linux 上连续两次 build 得到同一值
+    # （window=2026-12-10、docs=6、cells=3、keywords=5），尚未在 Windows 打包产物上复验；
+    # 第一次真正的 Windows 打包验证若报 digest 不一致，以打包产物输出为准并回填这里。
+    [string]$ExpectedBuildDigest = '2783f6721fb7f1f6c50e4da201a584586b814090e7fcff2f3956edb09550bb2e'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

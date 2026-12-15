@@ -202,16 +202,20 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
   `cargo run -p pinfall-mapgen -- --verify`，以及地理覆盖断言与来源配置校验。
   `.github/workflows/ci.yml` 已加 `concurrency`（同 ref 取消进行中）、`timeout-minutes`、
   显式 toolchain `1.99.1`、解包断言「包内可执行文件数量 == 1」，并保留 fmt/test/clippy/mapgen/
-  双打包/哈希/verify 的既有顺序；**单 exe 版工作流尚未在 Windows runner 实跑**（待 Windows CI）。
-  历史双 exe 版曾在 `windows-latest` 全绿，但那份 run 不代表当前包。
+  双打包/哈希/verify 的既有顺序；**单 exe 版工作流已在 `windows-latest` 实跑**，
+  fmt 与 workspace 测试已绿，但长期卡在 `Run Clippy`（`pinfall-platform` 两处 Windows 专属
+  测试模块的未使用导入），打包与 verify 步骤因此**从未执行**；根因已修（本地提交 `d0dedf0`，
+  未推送，详见 [docs/backlog.md](docs/backlog.md) §18）。
   长时浸泡只作发布后的可选观察项。
 - 已打通：采集 → 规范化 → 锚定 → 关键词 → 热度 → 快照 → 导出 → 桌面渲染，
   离线与线上（`--live`）两条路径都可运行。构建会合并库内同窗口文档与本次抓取文档（按 `DocId`
   去重），桌面端右下显示完整/部分/未知三态覆盖摘要。**Linux 实跑（2026-12-15，无 cargo 运行
-  Windows 能力）**：`cargo test --workspace --offline --no-fail-fast` 为 **567 个测试通过、
-  6 个失败、3 个 ignored**；6 个失败全部是 `pinfall-render --test headless` 的 GPU 用例
-  （本沙箱无 wgpu 适配器），3 个 ignored 是需要联网的来源/回放用例。这是 Linux 测试结论，
-  **不是 Windows 门禁结果**，Windows 的真机与 CI 结论待补。
+  Windows 能力）**：`cargo test --workspace --offline` 为 **497 个测试通过、6 个失败、
+  3 个 ignored**（`pinfall-app` 用临时 `x11` feature 编译，跑完已还原）；6 个失败全部是
+  `pinfall-render --test headless` 的 GPU 用例（本沙箱无 wgpu 适配器），3 个 ignored 是需要
+  联网的来源/回放用例。这是 Linux 测试结论，**不是 Windows 门禁结果**；Windows 侧已有 CI
+  证据：`cargo test --workspace --locked`（跳过帧时间用例）在该 runner 上通过，
+  但同一 job 的 clippy 失败使打包链未执行。
 - 默认体验已是实时新闻：不带数据路径启动时，GUI 先显示加载层，并用 `--internal-cli`
   重新执行自身、以 `--sources-preset app` 采集当前日窗口，成功后再打开地图；单个 RSS
   失败会跳过并记录警告，全部失败且没有上次成功数据时显示错误层，不退回演示。
@@ -275,7 +279,7 @@ Pinfall 代码采用 `MIT OR Apache-2.0` 双许可，见 [LICENSE-MIT](LICENSE-M
 - 平台范围：**唯一有真机 GUI 证据的平台是 Windows x86_64**（截止 2026-12-12 的旧候选，
   见 [docs/walkthrough.md](docs/walkthrough.md) §1–§8 的历史记录；单 exe 版的 Windows 真机与
   视觉基线待 Windows CI/真机补）。Linux 只在开发沙箱内验证到「能编译并跑测试」：app 需要临时
-  打开 eframe 的 `x11` feature，`cargo test --workspace` 有 567 通过 / 6 失败（无 wgpu 适配器）/
+  打开 eframe 的 `x11` feature，`cargo test --workspace` 有 497 通过 / 6 失败（无 wgpu 适配器）/
   3 ignored，**没有窗口、托盘、对话框等桌面行为验证**，不构成 Linux 支持声明。
   macOS 与 Windows ARM64 未验证——`cargo check --target aarch64-pc-windows-msvc` 会卡在
   `zstd-sys` / `libsqlite3-sys` 的 C 代码编译（缺目标平台 MSVC 头文件），
@@ -324,7 +328,10 @@ Windows GUI（2），防止发布包重新带回启动黑窗。
 工作流带 `concurrency`（同 ref 取消进行中）与 `timeout-minutes`，toolchain 显式固定 `1.99.1`。
 历史双 exe 版曾在 `windows-latest` 全绿（run
 <https://github.com/31i45/pinfall/actions/runs/49339935566>，提交 `783c77e`），但那份 run
-验证的是两个 exe 的旧布局，**不能当作单 exe 包的 CI 结论**；单 exe 版待 Windows CI 实跑。
+验证的是两个 exe 的旧布局，**不能当作单 exe 包的 CI 结论**。单 exe 版工作流已在
+`windows-latest` 实跑：fmt 与 workspace 测试通过，`Run Clippy` 长期失败（两处 Windows 专属
+测试模块的未使用导入），因此打包与 `verify-package.ps1` 从未执行；根因已修（本地 `d0dedf0`，
+未推送），见 [docs/backlog.md](docs/backlog.md) §18。
 
 `pinfall-app.exe` 使用 Windows GUI 子系统，双击或从资源管理器启动不会出现 PowerShell/
 控制台黑窗；**同一个 exe 也是 CLI**：把子命令写在参数里（例如

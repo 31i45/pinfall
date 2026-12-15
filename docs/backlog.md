@@ -8,8 +8,11 @@
 >
 > **2026-12-15 状态摘要**：发布形态已收敛为**单个 `pinfall-app.exe`**（M5.1，CLI 由同一 exe
 > 的参数分派提供），桌面端只保留「看」与感知（M4.1 已删除回放/对比/导出 UI）；远端 CI 的
-> 历史全绿与 `v0.1.2` Release 都属于**双 exe 旧布局**，单 exe 版尚未在 Windows runner 或真机
-> 上跑过。本文第 5 项因此拆为「历史已完成」与「第 18 项：单 exe 版 CI 与真机视觉基线」。
+> 历史全绿与 `v0.1.2` Release 都属于**双 exe 旧布局**。单 exe 版工作流**已在 `windows-latest`
+> 实跑**（M5.1 起每次 push 都跑），但长期卡在 `Run Clippy`：单 exe 打包链（mapgen/双打包/
+> 哈希/`verify-package.ps1`/上传）**至今零 CI 执行**。本文第 5 项因此拆为「历史已完成」与
+> 「第 18 项：单 exe 版 CI 与真机视觉基线」。2026-12-15 已定位并本地修掉 clippy 根因
+> （提交 `d0dedf0`，**未推送**），状态详见 §18。
 
 ## 0. 使用约定
 
@@ -37,7 +40,7 @@
 | 12 | 浮窗只有基础模式 | 功能扩展 | 设计与定位决策 |
 | 13 | BBC / Guardian / Al Jazeera 不可达 | 网络不可达 | 目标网络可达 |
 | 17 | 默认实时模式跨网络启动 | 网络环境缺失 | 多地区网络 / 干净 VM |
-| 18 | 单 exe 版 Windows CI 与真机视觉基线 | 平台缺失 | Windows CI runner + 真机（见 §18） |
+| 18 | 单 exe 版 Windows CI 与真机视觉基线 | CI 已实跑但未全绿（clippy）+ 真机缺失 | 推送修复 + Windows 真机（见 §18） |
 | 19 | 源可用数（sources 可用计数） | 已完成（2026-12-15，M6.3，见 §19） | — |
 | 20 | GUI 自动化（窗口/托盘/对话框） | 工具与稳定性 | Windows GUI 自动化设施（见 §20） |
 
@@ -65,7 +68,7 @@
 - `crates/pinfall-platform/Cargo.toml` 里 `windows` 与 `tray-icon` 是**无条件依赖**，因此这条路
   目前不是「缺行为」，而是「编不过」。
 - 2026-12-15 补充：Linux 沙箱内可以编译并跑测试（app 需临时打开 eframe `x11` feature），
-  `cargo test --workspace --offline --no-fail-fast` 为 567 通过 / 6 失败（无 wgpu 适配器的
+  `cargo test --workspace --offline` 为 497 通过 / 6 失败（无 wgpu 适配器的
   headless 用例）/ 3 ignored。**这只证明逻辑层可移植，不证明桌面行为可用**。
 - [walkthrough.md](walkthrough.md) §7：本机无 macOS 主机、无 Linux 桌面会话，**未验证**。
 
@@ -222,8 +225,12 @@ X11 与 Wayland 两种会话的差异。
 **为什么不在当前本机重做**
 
 远端 CI 的定义就是「在另一台干净 runner 上跑」。本机只能证明脚本可执行，无法证明
-`windows-latest` 上的 Rust 版本、磁盘配额、超时与缓存行为；没有远端仓库推送授权也无从触发。
-本轮（M5.2）按要求**没有 push、没有建 tag、没有触发 release**。
+`windows-latest` 上的 Rust 版本、磁盘配额、超时与缓存行为。本轮（M5.2）按要求
+**没有 push、没有建 tag、没有触发 release**。
+2026-12-15 复核：本任务沙箱**没有推送凭据**（`GIT_CONFIG_GLOBAL` 指向的
+`/run/shared/git/config` 不存在，无 `gh` 登录、无 SSH key），`git push` 直接报
+`could not read Username for 'https://github.com'`；M6.x 提交是由具备凭据的外部环境推上去的。
+单 exe 版 CI 因此能在 runner 上实跑，但修复提交 `d0dedf0` 仍在本地。
 
 **前置条件**
 
@@ -672,7 +679,23 @@ M6.5 只补 fr / de / es；以下语言**本轮不实施**，也不偷偷加 `La
   `scripts/verify-package.ps1` 与 `release.yml` 已同步改为单 exe，CI 在解包复验中断言
   「包内可执行文件数量 == 1」。
 - M4.1–M4.3 又给桌面壳加了单实例、托盘健康、减少动画、打开本地库、刷新状态机、真实新鲜度
-  与设置 v2。这些只有 Linux 单元测试（app lib 82 个用例），**从未在 Windows 上启动过**。
+  与设置 v2。这些只有 Linux 单元测试（app lib 88 个用例），**从未在 Windows 上启动过**。
+- **2026-12-15：单 exe 版 CI 已实跑，但卡在 clippy**。`cargo fmt --all -- --check`、
+  `cargo test --workspace --locked -- --skip frame_time_budget_for_360x180_and_200_hotspots`
+  与 headless 帧时间步骤都**通过**；`Run Clippy` 每次失败，因此 mapgen 校验、双打包逐字节
+  比较、独立 SHA256 复验、单 exe 数量断言、`verify-package.ps1` 与构件上传全部 `skipped`。
+  证据：run <https://github.com/31i45/pinfall/actions/runs/49487618360>（`fb7f539`）失败；
+  M6.4 的 run 49484285370（`da78ee2`）与更早的 M6.2 / M5.1 run 同样是这一个失败点。
+- **根因与修复（本地）**：`crates/pinfall-platform/src/console.rs` 与 `motion.rs` 的测试模块
+  只有 `cfg(not(target_os = "windows"))` 用例，Windows 目标下 `use super::*;` 是未使用导入，
+  被 `-D warnings` 放大成错误；Linux 上整个模块被 cfg 掉，本地 clippy 永远看不到。
+  用 `cargo clippy -p pinfall-platform --all-targets --target x86_64-pc-windows-msvc -- -D warnings`
+  复现后改为在用例内直接 `super::fn()`，该 crate 的 Windows 目标 clippy 现已通过。提交 `d0dedf0`。
+- **覆盖边界**：Windows 目标交叉 lint 只能覆盖 `pinfall-platform`（以及未被 C 依赖阻断的 crate）；
+  `pinfall-store` / `pinfall-pipeline` / `pinfall-app` 等因 `zstd-sys`、`libsqlite3-sys`、
+  `aws-lc-sys` 需要 MSVC C 工具链，Linux 沙箱无法 `cargo clippy --target`（`apt` 也无网络装
+  mingw）。`pinfall-app` 的 5 处 `cfg(windows)` 代码因此仍是**未交叉验证**部分，
+  只能等下一轮 Windows CI 定论。
 - 视觉基线（字号、对比度、浮窗微调）本轮按要求没有动；`docs/images/` 里的截图全部来自
   2026-12-12 的双 exe 旧候选，不能当作当前视觉基线。
 - 本沙箱是 Linux、无 GPU、无 Windows runner，不能执行这些验证，也没有 push/tag 授权。
@@ -685,9 +708,21 @@ Windows 打包依赖 MSVC 链接器、`+crt-static` 与 PowerShell 7；真机视
 
 **前置条件**
 
-1. 用户授权 push 到远端并触发 `ci.yml`（单 exe 版）。
+1. 在具备推送凭据的环境推送 `d0dedf0`（修 clippy 的提交）并触发 `ci.yml`（单 exe 版）；
+   本任务沙箱无凭据，不能自行触发。
 2. 一台 Windows x86_64 真机（150% 缩放）用于视觉基线与交互走查，或一套可交互的 Windows VM。
 3. 明确视觉基线口径：截图尺寸、DPI、主题、中英文各一张，以及允许的像素差异范围。
+4. 首次真正跑到 `verify-package.ps1` 时，确认离线 demo 的 `ExpectedBuildDigest`：
+   M6.5 把 `kw` 升到 0.3.0 后已改为 `2783f6721fb7f1f6c50e4da201a584586b814090e7fcff2f3956edb09550bb2e`
+   （2026-12-15 在 Linux 上连续两次离线 build 一致：window=2026-12-10、docs=6、cells=3、
+   keywords=5），但该值**尚未在 Windows 打包产物上复验**；若 runner 报不一致，
+   以 runner 输出为准回填脚本，并检查是否有平台相关的 JSON 差异。
+5. **发版前必须先升 workspace 版本（未修，需产品决策）**：`release.yml` 的 tag 校验要求
+   tag 等于 `v[workspace.package].version`，而 `Cargo.toml` 当前是 `0.1.0`，
+   已发布 tag 是 `v0.1.2`。因此现在推任何 `v*` tag 都会在 publish 前失败（`v0.1.0` 已被
+   历史占用且低于已发布版本）。最小修复是把 `[workspace.package].version` 提到 `0.1.3`
+   或更高并同步 `Cargo.lock`，但版本号语义（补丁 vs 特性）属产品决策，且 `Cargo.lock`
+   是只读共享契约，本轮**只记录不改**。
 
 **验收标准**
 

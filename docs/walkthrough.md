@@ -25,19 +25,21 @@
 | 地图资产 `mapgen`（PFGRID v1） | 自动测试通过 | `cargo run -p pinfall-mapgen -- --verify`；Linux：mapgen 34 单元 + 3 bin + 1 coverage + 4 lakes + 4 world_asset | 1°/0.5° 栅格，61 个首府例外与 62 个单格国家是分辨率事实，见 §0.2 与 [backlog.md](backlog.md) 第 9、10 项 |
 | 存储 / 编排 / 导出（store / pipeline / export） | 自动测试通过 | Linux：store 2 单元 + 26 集成；pipeline 4 + 1 golden + 17；export 15 | 真实断电与父目录 fsync 未验证（[backlog.md](backlog.md) 第 6 项） |
 | CLI 与单 exe 分派（collect/build/export/replay/diff/bench/clear） | 自动测试通过；Linux 实跑 | Linux：cli lib 16 + diff 4 + end_to_end 9；app bin 9（含 `wants_cli` 分派）；M5.1 已实跑 `pinfall-app --internal-cli --help/build/export`，与 `pinfall-cli` 的 digest 一致 | 只在 Linux 沙箱验证命令行；Windows 终端里的 `AttachConsole` 行为未验证 |
-| 桌面壳：主窗、悬停、检查器、浮窗、托盘、刷新调度、真实新鲜度、设置 v2、单实例、减少动画、打开本地库 | 代码与单测完成，**Windows 真机未验证** | Linux：`cargo test -p pinfall-app --lib`（82 个库测试）+ app bin 9 | 单 exe 版从未在 Windows 上启动过；视觉基线、托盘/单实例/对话框/减动均为**待 Windows CI/真机** |
-| 单 exe 便携包：ZIP、许可、PE 导入、`verify-package.ps1` | 脚本与 CI 定义已完成，**未在 Windows 跑过** | `scripts/package-windows.ps1`、`scripts/verify-package.ps1`、`.github/workflows/{ci,release}.yml`；CI 断言包内可执行文件数 == 1 | 字节数、ZIP/EXE SHA256 **待 Windows CI** 产出，本文不预填 |
+| 桌面壳：主窗、悬停、检查器、浮窗、托盘、刷新调度、真实新鲜度、设置 v2、单实例、减少动画、打开本地库 | 代码与单测完成，**Windows 真机未验证** | Linux：`cargo test -p pinfall-app --lib`（88 个库测试）+ app bin 9 | 单 exe 版从未在 Windows 上启动过；视觉基线、托盘/单实例/对话框/减动均为**待 Windows CI/真机** |
+| 单 exe 便携包：ZIP、许可、PE 导入、`verify-package.ps1` | 脚本与 CI 定义已完成，**未在 Windows 跑过** | `scripts/package-windows.ps1`、`scripts/verify-package.ps1`、`.github/workflows/{ci,release}.yml`；CI 断言包内可执行文件数 == 1 | 单 exe 版 CI 的打包步骤被 clippy 失败挡住未执行；字节数、ZIP/EXE SHA256 **仍无 CI 产出**，本文不预填 |
 | 阶段四 · 壁纸 / 屏保 / 锁屏 | 评估完成（按决策不实现） | [backlog.md](backlog.md) 第 15 项的决策记录；2026-12-12 已删除 `capability.rs` 的探测与托盘禁用项 | 无任何实现产物，也不保留占位入口 |
 | 验收 · 480 分钟长时浸泡 | 可选、**未验证** | `scripts/verify-soak.ps1`；历史两次中断（5006.801 秒 / 84 样本、242.398 秒 / 5 样本 `0xC000013A`） | 不是功能完成门禁；方法与指标见 [soak-test.md](soak-test.md)，待办见 [backlog.md](backlog.md) 第 7 项 |
-| 跨平台 | Linux 仅「能编译 + 跑测试」；macOS / ARM64 未验证 | Linux 2026-12-15：`cargo test --workspace --offline --no-fail-fast` = 567 通过 / 6 失败 / 3 ignored | 6 个失败全在 `pinfall-render --test headless`（沙箱无 wgpu 适配器）；Linux 无窗口/托盘/对话框验证，不构成支持声明 |
+| 跨平台 | Linux 仅「能编译 + 跑测试」；macOS / ARM64 未验证 | Linux 2026-12-15：`cargo test --workspace --offline` = 497 通过 / 6 失败 / 3 ignored | 6 个失败全在 `pinfall-render --test headless`（沙箱无 wgpu 适配器）；Linux 无窗口/托盘/对话框验证，不构成支持声明 |
 
 说明：
 
-- **测试计数口径**：上表数字来自 2026-12-15 Linux 沙箱 `cargo test --workspace --offline
-  --no-fail-fast`：**567 passed / 6 failed / 3 ignored**。`pinfall-app` 在无显示服务器时需要
-  临时打开 eframe 的 `x11` feature（未提交）。6 个失败全部是 headless GPU 用例在无适配器环境
-  下的预期失败，**不是代码回归**，也不能当作 Windows 门禁结果；Windows 侧的
-  `cargo test --workspace --locked` 待 Windows CI。
+- **测试计数口径**：上表数字来自 2026-12-15 Linux 沙箱 `cargo test --workspace --offline`：
+  **497 passed / 6 failed / 3 ignored**（`pinfall-app` 需临时打开 eframe 的 `x11` feature，
+  未提交，跑完已还原）。6 个失败全部是 headless GPU 用例在无适配器环境下的预期失败，
+  **不是代码回归**，也不能当作 Windows 门禁结果。Windows 侧已有 CI 证据：
+  `cargo test --workspace --locked -- --skip frame_time_budget_for_360x180_and_200_hotspots`
+  与 headless 帧时间步骤在该 runner 上**通过**；同一 job 的 clippy 失败使后续打包链未执行
+  （见 [backlog.md](backlog.md) §18）。
 - **Windows 数字一律待 Windows CI**：本文 §0.2 及 §1–§8 的冷启动、CPU、内存、帧时间、哈希、
   窗口句柄、PE 子系统等全部来自 2026-12-12 双 exe 旧候选，只作历史对照。单 exe 版没有实测数字，
   不拿旧数据冒充。
@@ -91,7 +93,7 @@
 由此产生的文档与验证状态：`docs/wallpaper-evaluation.md` 已删除，决策记录转入
 [backlog.md](backlog.md) 第 15 项；`docs/contracts.md` 的 `KeywordSet` 改为
 `{ window, keywords, place_tf }`；`cargo test --workspace --locked` 为 477 通过 / 0 失败 /
-3 ignored（**历史计数**，仅对应当时的双 exe 旧候选；当前 Linux 计数为 567 通过 / 6 失败 / 3 ignored，
+3 ignored（**历史计数**，仅对应当时的双 exe 旧候选；当前 Linux 计数为 497 通过 / 6 失败 / 3 ignored，
 6 个失败是无 GPU 适配器的 headless 用例，见 §0）。本轮已用两个真实日窗口的
 测试库重做对比模式真机走查，见 §0.4；§8 中涉及已移除界面的条目在所在小节开头标注为历史证据。
 
@@ -456,7 +458,7 @@ pwsh scripts/verify-package.ps1 `
 
 远端 CI 与 Release 已实跑，证据如下（均来自 GitHub API / 本机独立下载复核，非口头宣称）：
 
-- 分支 CI 全绿：run <https://github.com/31i45/pinfall/actions/runs/49339935566>（提交 `783c77e`），
+- 分支 CI 全绿（**双 exe 布局**）：run <https://github.com/31i45/pinfall/actions/runs/49339935566>（提交 `783c77e`），
   fmt、工作区测试、headless 帧时间测量、Clippy、mapgen `--verify`、双打包逐字节比较、独立摘要复验、
   `verify-package.ps1` 与构件上传全部成功。
 - 首发 Release：tag `v0.1.2`，pre-release、未签名、非 draft，
@@ -535,9 +537,11 @@ pwsh scripts/verify-package.ps1 `
 - `.github/workflows/ci.yml` 在解包复验中新增断言「包内可执行文件数量 == 1」；
   `release.yml` 只上传 ZIP、`pinfall-app.exe`、`.sha256` 与 `SHA256SUMS.txt`，
   并在 publish 前检查 tag 与 workspace 版本一致、下载后重新执行 `verify-package.ps1`。
-- **状态：Linux 侧已验证 CLI 分派与离线 build/export 的 digest 与 `pinfall-cli` 一致；
-  Windows 打包、PE 子系统、单 exe 启动与终端输出均未执行，待 Windows CI。**
-  当前包 ZIP/EXE 的字节数与 SHA256 由 CI 产出，本文与 README 不预填。
+- **状态：Linux 侧已验证 CLI 分派与离线 build/export；M6.5 升 `kw 0.3.0` 后离线 digest 变为
+  `2783f672…`（2026-12-15 连续两次 build 一致，已写入 `verify-package.ps1`）。
+  Windows 打包、PE 子系统、单 exe 启动与终端输出均未执行**：单 exe 版 CI 已在 runner 实跑，
+  但打包步骤因 `Run Clippy` 失败被 `skipped`（[backlog.md](backlog.md) §18）。
+  当前包 ZIP/EXE 的字节数与 SHA256 由未来的 CI 产出，本文与 README 不预填。
 
 ## 5. 桌面端本地库数据路径（P2，2026-12-11，历史）
 
@@ -887,11 +891,12 @@ PNG 导出与语言设置；重复 clear 返回成功且 `removed=0`。随包隐
 | --- | --- |
 | Windows x86_64 | 2026-12-12 的双 exe 旧候选完成过全部真机走查、发布包冒烟、回放与粒度切换。**单 exe 版（M5.1 起）尚未在 Windows 启动过**，打包、PE 子系统、终端输出与视觉基线待 Windows CI/真机 |
 | Windows ARM64 | `rustup target add aarch64-pc-windows-msvc` 后 `cargo check` 失败于 `zstd-sys` 与 `libsqlite3-sys` 的 C 编译（`stdarg.h` 缺失），**未验证**；待办见 [backlog.md](backlog.md) 第 2 项 |
-| Linux | 2026-12-15 在 Linux 沙箱内 `cargo test --workspace` 为 567 通过 / 6 失败（无 wgpu 适配器的 headless 用例）/ 3 ignored；app 需临时打开 eframe `x11` feature。**没有窗口、托盘、原生对话框、单实例、动效偏好等桌面行为验证**，不构成 Linux 支持声明；待办见 [backlog.md](backlog.md) 第 1 项 |
+| Linux | 2026-12-15 在 Linux 沙箱内 `cargo test --workspace` 为 497 通过 / 6 失败（无 wgpu 适配器的 headless 用例）/ 3 ignored；app 需临时打开 eframe `x11` feature。**没有窗口、托盘、原生对话框、单实例、动效偏好等桌面行为验证**，不构成 Linux 支持声明；待办见 [backlog.md](backlog.md) 第 1 项 |
 | macOS | 本机无 macOS 主机，**未验证**（`windows`/`tray-icon` 为无条件依赖，且无对应桌面会话）；待办见 [backlog.md](backlog.md) 第 1 项 |
 
 结论：历史上可声明的发布范围是「Windows x86_64、双 exe 旧候选」。**单 exe 版的 Windows 发布
-证据仍为空（待 Windows CI）**；跨平台能力尚未取得任何证据。
+证据仍为空**：CI 已实跑但停在 `Run Clippy`，打包与 `verify-package.ps1` 从未执行；
+跨平台能力尚未取得任何证据。
 
 | 项 | 原因 | 建议 |
 |---|---|---|
@@ -899,7 +904,7 @@ PNG 导出与语言设置；重复 clear 返回成功且 `removed=0`。随包隐
 | 导出/对比面板按钮的可读性 | 2026-12-12 曾用前台 GUI 代理打开两个面板并截图（截图见 [export-panel-20261212.png](images/export-panel-20261212.png) 与 [diff-panel-20261212.png](images/diff-panel-20261212.png)）；**这两个面板与 `panel_buttons_have_readable_contrast` 断言已先后删除，桌面端导出/对比也不再存在** | 只能作历史证据阅读，不再是现状 |
 | 关键词噪声排序 | 已用停用词把 8 个泛词从真实批次前 25 里清掉（见 §5.2），但 `listings/people/local/city` 仍在 | 换更强的区分度权重并重做金样 |
 | Authenticode 签名 | 历史双 exe 包均 `NotSigned`；当前单 exe 包同样未签名，无代码签名证书 | 采购证书后接入 CI 签名；见 [backlog.md](backlog.md) 第 4 项 |
-| GitHub Actions 远端实跑 | 历史双 exe 版已完成（2026-12-15）：CI 全绿 + 首发 Release `v0.1.2`，见 §4.2.1 与 [backlog.md](backlog.md) 第 5 项。**单 exe 版工作流尚未实跑** | 待 Windows CI：确认单 exe 包、`EXE 数 == 1` 断言、`verify-package.ps1` 与 release 版本检查 |
+| GitHub Actions 远端实跑 | 历史双 exe 版已完成（2026-12-15）：CI 全绿 + 首发 Release `v0.1.2`，见 §4.2.1 与 [backlog.md](backlog.md) 第 5 项。**单 exe 版工作流已在 `windows-latest` 实跑，但未全绿**：fmt 与 workspace 测试通过，`Run Clippy` 每次失败（`pinfall-platform` 两处 Windows 专属测试模块的 `use super::*` 未使用），mapgen、双打包、哈希、`verify-package.ps1`、上传全部 `skipped`；根因已修（本地 `d0dedf0`，未推送），见 [backlog.md](backlog.md) §18 | 推送 `d0dedf0` 触发单 exe 版 CI：确认 `EXE 数 == 1`、`verify-package.ps1`（含更新后的离线 digest）与 release 版本检查 |
 | 命名与商标发布核查 | 2026-12-12 已复查 crates.io/GitHub/npm/PyPI/DNS（`docs/naming.md` §7）；账号/域名未注册占位，专业商标检索未完成 | 实际注册名称与域名；商业发布前完成第 9、42 类专业检索 |
 | 干净 Windows VM | 当前只在本机解包并隔离 cwd/APPDATA/TEMP，未重建干净 VM | 在无人值守干净 VM 重跑安装前冒烟与离线 CLI；见 [backlog.md](backlog.md) 第 3 项 |
 | 多 GPU、集显/独显与电源策略 | 只有本机单环境；未测功耗，也未证明不同驱动一致 | 在目标 GPU/电源组合走查并采样 |

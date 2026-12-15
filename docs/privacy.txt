@@ -4,8 +4,8 @@ Pinfall 隐私与本地数据说明（Windows x86_64 便携包）
 1. 网络边界
 -----------
 Pinfall 没有账号、遥测、广告、崩溃上传或云同步。--demo 演示、--db 本地库和 JSON
-查看不主动联网。默认启动（不带数据路径）会运行一次实时模式：调用同目录的
-pinfall-cli.exe，用 app 预设访问可达 RSS 的 HTTPS 地址；完整 GDELT 只在显式
+查看不主动联网。默认启动（不带数据路径）会运行一次实时模式：由同一个 pinfall-app.exe
+分派 CLI 采集，用 app 预设访问可达 RSS 的 HTTPS 地址；完整 GDELT 只在显式
 --live --sources-preset full 或 --sources 时访问。其他子命令使用离线夹具或本地数据。
 
 实时模式会把配置中的 User-Agent 发给来源站点，网络提供方和来源站点仍可按通常
@@ -36,7 +36,7 @@ Pinfall 不抓取新闻全文，响应体在内存中解析，不自动写入运
   崩溃时可能留下 .settings.json.<进程号>.<序号>.tmp。设置损坏或不可读不会阻止启动，
   应用恢复默认语言并显示警告；文件不存在则无警告。非 Windows 代码路径使用
   XDG_CONFIG_HOME 或 HOME 下的 pinfall/settings.json（这些平台尚未真机验收）。
-  桌面应用不写浏览历史；默认实时模式会通过 pinfall-cli.exe 写上述 CLI 日志，
+  桌面应用不写浏览历史；默认实时模式会通过 pinfall-app.exe 的 CLI 分派写上述 CLI 日志，
   --demo 与显式 --db/JSON 查看不写。
 - 系统临时目录中的 pinfall-read-only-v1-<规范源路径摘要>-<进程与序号>：桌面查看
   SQLite 时为保护源 DB/WAL/SHM 而创建的私有副本，包含主库、WAL 和可能的回滚日志；
@@ -57,11 +57,11 @@ CLI 日志在每次启动时检查：当前文件达到 1 MiB 就轮替为 pinfa
 
 关闭正在使用数据库的桌面应用和其他 CLI 后，在便携包目录执行：
 
-  .\pinfall-cli.exe --db data\pinfall.sqlite --log-dir data\logs clear --yes
+  .\pinfall-app.exe --db data\pinfall.sqlite --log-dir data\logs clear --yes
 
 默认实时模式的数据用另一个路径：
 
-  .\pinfall-cli.exe --db "$env:LOCALAPPDATA\Pinfall\pinfall-live.sqlite" --log-dir "$env:LOCALAPPDATA\Pinfall\logs" clear --yes
+  .\pinfall-app.exe --db "$env:LOCALAPPDATA\Pinfall\pinfall-live.sqlite" --log-dir "$env:LOCALAPPDATA\Pinfall\logs" clear --yes
 
 该命令先删除系统临时目录中当前版本、严格匹配该库规范源路径摘要的只读临时副本，
 再删除上述指定数据库及其 -wal/-shm/-journal、该库独立 snapshots/<完整数据库文件名>/

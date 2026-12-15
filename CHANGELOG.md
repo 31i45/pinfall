@@ -51,6 +51,8 @@
 
 ## 尚未完成（不写入版本承诺）
 
-- 单 exe 版尚未在 Windows CI 与真机上验证；视觉基线、GUI 自动化、代码签名、
-  干净 VM、真实断电、480 分钟浸泡、源可用数均未完成。
+- 单 exe 版的 Windows CI **已实跑但未全绿**：fmt 与 workspace 测试通过，`Run Clippy` 长期失败，
+  打包/mapgen/哈希/`verify-package.ps1` 因此从未执行；2026-12-15 已定位并本地修掉
+  `pinfall-platform` 两处 Windows 专属测试模块的未使用导入（提交未推送，见 backlog §18）。
+  真机视觉基线、GUI 自动化、代码签名、干净 VM、真实断电、480 分钟浸泡仍未完成。
 - 详见 [docs/backlog.md](docs/backlog.md)。
