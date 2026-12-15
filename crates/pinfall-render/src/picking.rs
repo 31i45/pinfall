@@ -6,11 +6,58 @@ use pinfall_types::{CellKind, CountryCode};
 
 use crate::anim::{DotSample, HeatScene};
 use crate::asset::DotMap;
-use crate::camera::Camera;
+use crate::camera::{Camera, WORLD_HEIGHT_DEG, WORLD_WIDTH_DEG};
 use crate::theme::Theme;
 
 /// 热点命中半径（物理像素）。
 pub const DEFAULT_HOTSPOT_RADIUS_PX: f32 = 12.0;
+
+/// 悬停环相对点径外沿的额外留白（逻辑像素）。
+const RING_PADDING_PX: f32 = 4.0;
+/// 悬停环最小半径（逻辑像素），保证小点也可被看见。
+const MIN_RING_RADIUS_PX: f32 = 3.0;
+/// 默认拾取容差：命中半径 = 环半径 + 该值（物理像素）。
+pub const DEFAULT_PICK_SLOP_PX: f32 = 4.0;
+
+/// 拾取配置：把「环半径」与「容差」分开，命中半径恒为两者之和。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PickConfig {
+    /// 环外额外容差（物理像素）。
+    pub slop_px: f32,
+}
+
+impl Default for PickConfig {
+    fn default() -> Self {
+        Self {
+            slop_px: DEFAULT_PICK_SLOP_PX,
+        }
+    }
+}
+
+impl PickConfig {
+    /// 指定容差。
+    pub const fn new(slop_px: f32) -> Self {
+        Self { slop_px }
+    }
+
+    /// 命中半径：环半径 + 容差。
+    pub fn hit_radius_px(&self, ring_radius_px: f32) -> f32 {
+        ring_radius_px.max(0.0) + self.slop_px.max(0.0)
+    }
+}
+
+/// 由实际渲染点径推导的悬停环半径（物理像素）。
+pub fn ring_radius_px(theme: &Theme, camera: &Camera, scale: f32, heat: Option<f32>) -> f32 {
+    let dpr = camera.viewport().dpr;
+    let base = (theme.map.dot_size_px * camera.zoom())
+        .clamp(theme.map.min_dot_size_px, theme.map.max_dot_size_px);
+    let mut diameter = base * scale;
+    if let Some(heat) = heat {
+        let ceiling = theme.map.max_dot_size_px * theme.hotspot_size_scale(1.0);
+        diameter = (diameter * theme.hotspot_size_scale(heat)).min(ceiling);
+    }
+    ((diameter * 0.5 + RING_PADDING_PX) * dpr).max(MIN_RING_RADIUS_PX * dpr)
+}
 
 /// 命中对象。
 #[derive(Debug, Clone, PartialEq)]
@@ -53,18 +100,9 @@ pub struct PickHit {
 impl PickHit {
     /// 生成与实际点径一致的悬停描边几何参数。
     pub fn hover(&self, theme: &Theme, camera: &Camera) -> Hover {
-        let dpr = camera.viewport().dpr;
-        let base = (theme.map.dot_size_px * camera.zoom())
-            .clamp(theme.map.min_dot_size_px, theme.map.max_dot_size_px);
-        let mut diameter = base * self.scale;
-        if let Some(heat) = self.heat {
-            let ceiling = theme.map.max_dot_size_px * theme.hotspot_size_scale(1.0);
-            diameter = (diameter * theme.hotspot_size_scale(heat)).min(ceiling);
-        }
-        let radius = (diameter * 0.5 + 4.0) * dpr;
         Hover {
             screen_px: self.screen,
-            radius_px: radius.max(3.0 * dpr),
+            radius_px: ring_radius_px(theme, camera, self.scale, self.heat),
         }
     }
 }
@@ -157,6 +195,115 @@ pub fn pick(
         heat: None,
         scale: 1.0,
     })
+}
+
+/// 与渲染同源的拾取：热点优先，命中半径 = 环半径 + 容差；陆格按世界矩形精确判定。
+///
+/// 环半径由该点**实际渲染点径**推导（见 [`ring_radius_px`]），因此任何缩放与热度下
+/// 命中范围都包含悬停环本身，不会出现「环画出来了却点不中」的反转。
+pub fn pick_with_config(
+    map: &DotMap,
+    scene: Option<&HeatScene>,
+    camera: &Camera,
+    screen: [f32; 2],
+    t_ms: f64,
+    theme: &Theme,
+    config: PickConfig,
+) -> Option<PickHit> {
+    if let Some(scene) = scene {
+        let dpr = camera.viewport().dpr;
+        let mut best: Option<(f32, usize, DotSample)> = None;
+        for (index, _) in scene.hotspots().iter().enumerate() {
+            for sample in scene.sample_hotspot(index, t_ms) {
+                let Some(entry) = map.dots().get(sample.dot as usize) else {
+                    continue;
+                };
+                let mut position = camera.world_to_screen(glam::dvec2(
+                    f64::from(entry.center[0]),
+                    f64::from(entry.center[1]),
+                ));
+                position[1] += sample.lift_px * dpr;
+                let ring = ring_radius_px(
+                    theme,
+                    camera,
+                    sample.scale,
+                    if sample.trail {
+                        None
+                    } else {
+                        Some(sample.heat)
+                    },
+                );
+                let hit_radius = config.hit_radius_px(ring);
+                let distance = distance_between(position, screen);
+                if distance <= hit_radius && best.is_none_or(|(current, _, _)| distance < current) {
+                    best = Some((distance, index, sample));
+                }
+            }
+        }
+        if let Some((_, index, sample)) = best {
+            let entry = map.dots().get(sample.dot as usize)?;
+            let mut position = camera.world_to_screen(glam::dvec2(
+                f64::from(entry.center[0]),
+                f64::from(entry.center[1]),
+            ));
+            position[1] += sample.lift_px * dpr;
+            return Some(PickHit {
+                target: PickTarget::Hotspot { index },
+                lat: 90.0 - entry.center[1],
+                lon: entry.center[0] - 180.0,
+                screen: position,
+                heat: if sample.trail {
+                    None
+                } else {
+                    Some(sample.heat)
+                },
+                scale: sample.scale,
+            });
+        }
+    }
+
+    let world = camera.screen_to_world(screen);
+    if !(0.0..=WORLD_WIDTH_DEG).contains(&world.x) || !(0.0..=WORLD_HEIGHT_DEG).contains(&world.y) {
+        return None;
+    }
+    let level = map.level();
+    let cell_deg = f64::from(level.cell_deg());
+    let x = (world.x / cell_deg).floor();
+    let y = (world.y / cell_deg).floor();
+    if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
+        return None;
+    }
+    let x = u16::try_from(x as u32).ok()?;
+    let y = u16::try_from(y as u32).ok()?;
+    if x >= level.width || y >= level.height {
+        return None;
+    }
+    let dot = map.dot_of_cell(x, y)?;
+    let kind = map.cell_kind(x, y).ok()?;
+    let country = map.country_of_cell(x, y).ok().flatten();
+    let entry = map.dots().get(dot as usize)?;
+    Some(PickHit {
+        target: PickTarget::Cell {
+            x,
+            y,
+            kind,
+            country,
+        },
+        lat: 90.0 - entry.center[1],
+        lon: entry.center[0] - 180.0,
+        screen: camera.world_to_screen(glam::dvec2(
+            f64::from(entry.center[0]),
+            f64::from(entry.center[1]),
+        )),
+        heat: None,
+        scale: 1.0,
+    })
+}
+
+fn distance_between(from: [f32; 2], to: [f32; 2]) -> f32 {
+    let dx = to[0] - from[0];
+    let dy = to[1] - from[1];
+    (dx * dx + dy * dy).sqrt()
 }
 
 #[cfg(test)]
@@ -442,5 +589,99 @@ mod tests {
         let cell_expected = (theme.map.max_dot_size_px * 0.5 + 4.0) * viewport.dpr;
         assert!((cell_radius - cell_expected).abs() < 1e-3);
         assert!(cell_radius < hotspot_radius);
+    }
+
+    #[test]
+    fn hit_radius_contains_ring_for_any_zoom_and_heat() {
+        let mut level = GridLevel::blank(36, 18, 10_000).expect("合法网格");
+        level.set_land(18, 9).expect("合法坐标");
+        let asset = GridAsset {
+            version: GRID_VERSION,
+            projection: Projection::Equirectangular,
+            levels: vec![level],
+        };
+        let map = DotMap::from_asset(asset).expect("合法资产");
+        let theme = Theme::embedded().expect("主题");
+        let config = PickConfig::default();
+        let viewport = Viewport::new(1280.0, 720.0, 1.0).expect("合法视口");
+        let (lat, lon) = map.level().cell_center(18, 9).expect("合法坐标");
+
+        for zoom in [1.0f32, 2.0, 4.0] {
+            let mut camera = Camera::new(viewport);
+            camera.set_zoom(zoom).expect("缩放");
+            camera.center_on(lat, lon);
+            for heat in [0.2f32, 0.55, 0.9] {
+                let field = field_at(&map, 18, 9, 1, heat, HotState::Sustained);
+                let scene =
+                    HeatScene::new(&map, None, &field, Motion::instant(), 0.0).expect("场景");
+                let center = camera.latlon_to_screen(lat, lon);
+                let hit =
+                    pick_with_config(&map, Some(&scene), &camera, center, 0.0, &theme, config)
+                        .expect("应命中热点");
+                let ring = hit.hover(&theme, &camera).radius_px;
+                assert!(hit.screen == center || (hit.screen[0] - center[0]).abs() < 1e-3);
+
+                for step in 0..8 {
+                    let angle = std::f32::consts::TAU * step as f32 / 8.0;
+                    let point = [
+                        center[0] + ring * angle.cos() * 0.99,
+                        center[1] + ring * angle.sin() * 0.99,
+                    ];
+                    let probe =
+                        pick_with_config(&map, Some(&scene), &camera, point, 0.0, &theme, config);
+                    assert!(
+                        matches!(
+                            probe.map(|hit| hit.target),
+                            Some(PickTarget::Hotspot { .. })
+                        ),
+                        "zoom={zoom} heat={heat} 环内点 {point:?} 必须命中热点"
+                    );
+                }
+
+                let far = [center[0] + ring + config.slop_px + 2.0, center[1]];
+                let probe = pick_with_config(&map, Some(&scene), &camera, far, 0.0, &theme, config);
+                assert!(
+                    !matches!(
+                        probe.map(|hit| hit.target),
+                        Some(PickTarget::Hotspot { .. })
+                    ),
+                    "zoom={zoom} heat={heat} 超出命中半径后不应再命中热点"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cell_pick_uses_exact_world_rectangle() {
+        let mut level = GridLevel::blank(36, 18, 10_000).expect("合法网格");
+        level.set_land(18, 9).expect("合法坐标");
+        let asset = GridAsset {
+            version: GRID_VERSION,
+            projection: Projection::Equirectangular,
+            levels: vec![level],
+        };
+        let map = DotMap::from_asset(asset).expect("合法资产");
+        let theme = Theme::embedded().expect("主题");
+        let config = PickConfig::default();
+        let mut camera = Camera::new(Viewport::new(1280.0, 720.0, 1.0).expect("合法视口"));
+        let (lat, lon) = map.level().cell_center(18, 9).expect("合法坐标");
+        camera.center_on(lat, lon);
+
+        let center = camera.latlon_to_screen(lat, lon);
+        let cell_px = camera.scale_px_per_deg() * map.level().cell_deg();
+        let inside = [center[0] + cell_px * 0.4, center[1]];
+        let hit = pick_with_config(&map, None, &camera, inside, 0.0, &theme, config)
+            .expect("格内必须命中");
+        match hit.target {
+            PickTarget::Cell { x, y, .. } => assert_eq!((x, y), (18, 9)),
+            other => panic!("期望陆格，实际 {other:?}"),
+        }
+
+        let mut outside = camera.latlon_to_screen(0.0, -180.0);
+        outside[0] -= 5.0;
+        assert!(
+            pick_with_config(&map, None, &camera, outside, 0.0, &theme, config).is_none(),
+            "世界左边界之外不属于任何陆格"
+        );
     }
 }

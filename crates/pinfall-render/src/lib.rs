@@ -10,17 +10,29 @@
 pub mod anim;
 pub mod asset;
 pub mod camera;
+pub mod controller;
 pub mod error;
 pub mod picking;
 pub mod renderer;
+pub mod sample;
+pub mod scene;
 pub mod snapshot;
 pub mod theme;
 
 pub use anim::{DotSample, HeatScene, Hotspot};
 pub use asset::{Dot, DotMap};
 pub use camera::{Camera, MAX_ZOOM, MIN_ZOOM, Viewport};
+pub use controller::{
+    CLICK_MAX_DURATION_MS, CLICK_MAX_MOVE_PT, CameraController, ControlEvent, DOUBLE_CLICK_MS,
+    MAX_CONTROL_ZOOM, MIN_CONTROL_ZOOM, WHEEL_ZOOM_RATE,
+};
 pub use error::{RenderError, Result};
-pub use picking::{DEFAULT_HOTSPOT_RADIUS_PX, Hover, PickHit, PickTarget, pick};
+pub use picking::{
+    DEFAULT_HOTSPOT_RADIUS_PX, DEFAULT_PICK_SLOP_PX, Hover, PickConfig, PickHit, PickTarget, pick,
+    pick_with_config, ring_radius_px,
+};
 pub use renderer::MapRenderer;
+pub use sample::{DotPitch, SampleStep, sample_step};
+pub use scene::{BaseKey, BaseLayer, RingInstance, SceneFrame, SpotInstance};
 pub use snapshot::{Frame, HeadlessRenderer, SNAPSHOT_FORMAT};
 pub use theme::{Easing, MapTokens, Motion, Palette, Rgba8, Theme, Typography};

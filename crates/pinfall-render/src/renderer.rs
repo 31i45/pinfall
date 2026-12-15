@@ -11,6 +11,7 @@ use crate::asset::DotMap;
 use crate::camera::Camera;
 use crate::error::{RenderError, Result};
 use crate::picking::Hover;
+use crate::scene::{BaseKey, SceneFrame};
 use crate::theme::Theme;
 
 /// 热点实例字节数。
@@ -42,7 +43,7 @@ struct HotInstance {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct RingInstance {
+struct RingVertex {
     center: [f32; 2],
     radius: f32,
     _pad: f32,
@@ -137,6 +138,8 @@ pub struct MapRenderer {
     base_buffer: wgpu::Buffer,
     base_count: u32,
     base_signature: Option<u64>,
+    base_key: Option<BaseKey>,
+    ring_active: bool,
 
     hot_buffer: wgpu::Buffer,
     hot_capacity: usize,
@@ -443,7 +446,7 @@ impl MapRenderer {
         });
         let ring_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("pinfall_render.ring_buffer"),
-            size: core::mem::size_of::<RingInstance>() as u64,
+            size: core::mem::size_of::<RingVertex>() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -500,6 +503,8 @@ impl MapRenderer {
             base_buffer,
             base_count: 0,
             base_signature: None,
+            base_key: None,
+            ring_active: false,
             hot_buffer,
             hot_capacity: 64,
             hot_count: 0,
@@ -541,6 +546,195 @@ impl MapRenderer {
         let active = scene.filter(|scene| !scene.is_empty());
         self.ensure_base(map)?;
 
+        self.write_globals(camera, t_ms);
+
+        let instances = active
+            .map(|scene| self.build_hot_instances(map, scene, t_ms))
+            .unwrap_or_default();
+        self.ensure_hot_capacity(instances.len());
+        if !instances.is_empty() {
+            self.queue
+                .write_buffer(&self.hot_buffer, 0, bytemuck::cast_slice(&instances));
+        }
+        self.hot_count = u32::try_from(instances.len())
+            .map_err(|_| RenderError::HeatField("热点实例数量超过 u32".to_owned()))?;
+
+        self.ring_active = hover.is_some();
+        if let Some(hover) = hover {
+            let ring = RingVertex {
+                center: hover.screen_px,
+                radius: hover.radius_px,
+                _pad: 0.0,
+                color: self.theme.palette.accent.to_linear(),
+            };
+            self.queue
+                .write_buffer(&self.ring_buffer, 0, bytemuck::bytes_of(&ring));
+        }
+
+        if self.hot_count > 0 {
+            self.ensure_glow(camera)?;
+        }
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("pinfall_render.encoder"),
+            });
+        self.paint(target, &mut encoder);
+        self.queue.submit(Some(encoder.finish()));
+        Ok(())
+    }
+
+    /// 把纯场景帧装进 GPU 资源：基础层、热点实例、悬停环与光晕目标。
+    ///
+    /// 不创建命令缓冲、不提交，便于调用方把绘制并入自己的编码器。
+    pub fn prepare(&mut self, frame: &SceneFrame, camera: &Camera) -> Result<()> {
+        self.ensure_frame_base(frame)?;
+        self.write_globals(camera, 0.0);
+
+        let instances = self.frame_hot_instances(frame);
+        self.ensure_hot_capacity(instances.len());
+        if !instances.is_empty() {
+            self.queue
+                .write_buffer(&self.hot_buffer, 0, bytemuck::cast_slice(&instances));
+        }
+        self.hot_count = u32::try_from(instances.len())
+            .map_err(|_| RenderError::HeatField("热点实例数量超过 u32".to_owned()))?;
+
+        self.ring_active = frame.ring.is_some();
+        if let Some(ring) = frame.ring {
+            let vertex = RingVertex {
+                center: ring.center_px,
+                radius: ring.radius_px,
+                _pad: 0.0,
+                color: ring.color.to_linear(),
+            };
+            self.queue
+                .write_buffer(&self.ring_buffer, 0, bytemuck::bytes_of(&vertex));
+        }
+
+        if self.hot_count > 0 {
+            self.ensure_glow(camera)?;
+        }
+        Ok(())
+    }
+
+    /// 把已准备好的状态画进给定编码器（不提交）。
+    pub fn paint(&mut self, target: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
+        let clear = {
+            let canvas = self.theme.palette.canvas.to_linear();
+            wgpu::Color {
+                r: f64::from(canvas[0]),
+                g: f64::from(canvas[1]),
+                b: f64::from(canvas[2]),
+                a: 1.0,
+            }
+        };
+
+        {
+            let mut pass = begin_pass(
+                encoder,
+                "pinfall_render.base_pass",
+                target,
+                wgpu::LoadOp::Clear(clear),
+            );
+            pass.set_pipeline(&self.base_pipeline);
+            pass.set_bind_group(0, &self.globals_bind_group, &[]);
+            pass.set_vertex_buffer(0, self.base_buffer.slice(..));
+            pass.draw(0..6, 0..self.base_count);
+        }
+
+        if self.hot_count > 0 {
+            let glow = self.glow.as_ref().expect("光晕目标已创建");
+            {
+                let mut pass = begin_pass(
+                    encoder,
+                    "pinfall_render.glow_intensity",
+                    &glow.view_a,
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                );
+                pass.set_pipeline(&self.glow_pipeline);
+                pass.set_bind_group(0, &self.globals_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.hot_buffer.slice(..));
+                pass.draw(0..6, 0..self.hot_count);
+            }
+            {
+                let mut pass = begin_pass(
+                    encoder,
+                    "pinfall_render.blur_h",
+                    &glow.view_b,
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                );
+                pass.set_pipeline(&self.blur_pipeline);
+                pass.set_bind_group(0, &glow.bind_a, &[]);
+                pass.set_bind_group(1, &self.blur_bind_h, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            {
+                let mut pass = begin_pass(
+                    encoder,
+                    "pinfall_render.blur_v",
+                    &glow.view_a,
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                );
+                pass.set_pipeline(&self.blur_pipeline);
+                pass.set_bind_group(0, &glow.bind_b, &[]);
+                pass.set_bind_group(1, &self.blur_bind_v, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            {
+                let mut pass = begin_pass(
+                    encoder,
+                    "pinfall_render.composite",
+                    target,
+                    wgpu::LoadOp::Load,
+                );
+                pass.set_pipeline(&self.composite_pipeline);
+                pass.set_bind_group(0, &self.globals_bind_group, &[]);
+                pass.set_bind_group(1, &glow.bind_a, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
+
+        if self.hot_count > 0 || self.ring_active {
+            let mut pass = begin_pass(
+                encoder,
+                "pinfall_render.overlay",
+                target,
+                wgpu::LoadOp::Load,
+            );
+            if self.hot_count > 0 {
+                pass.set_pipeline(&self.hot_pipeline);
+                pass.set_bind_group(0, &self.globals_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.hot_buffer.slice(..));
+                pass.draw(0..6, 0..self.hot_count);
+            }
+            if self.ring_active {
+                pass.set_pipeline(&self.ring_pipeline);
+                pass.set_bind_group(0, &self.globals_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.ring_buffer.slice(..));
+                pass.draw(0..6, 0..1);
+            }
+        }
+    }
+
+    /// 新路径：把纯场景帧渲染到调用方提供的纹理视图，命令写入调用方的编码器。
+    ///
+    /// 调用方负责提交编码器；本方法只做 `prepare` + `paint`。
+    pub fn render_to_texture(
+        &mut self,
+        frame: &SceneFrame,
+        camera: &Camera,
+        target: &wgpu::TextureView,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<()> {
+        self.prepare(frame, camera)?;
+        self.paint(target, encoder);
+        Ok(())
+    }
+
+    /// 写入相机/主题派生的 uniform。
+    fn write_globals(&self, camera: &Camera, t_ms: f64) {
         let viewport = camera.viewport();
         let dot_diameter = (self.theme.map.dot_size_px * camera.zoom()).clamp(
             self.theme.map.min_dot_size_px,
@@ -578,137 +772,33 @@ impl MapRenderer {
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+    }
 
-        let instances = active
-            .map(|scene| self.build_hot_instances(map, scene, t_ms))
-            .unwrap_or_default();
-        self.ensure_hot_capacity(instances.len());
-        if !instances.is_empty() {
-            self.queue
-                .write_buffer(&self.hot_buffer, 0, bytemuck::cast_slice(&instances));
-        }
-        self.hot_count = u32::try_from(instances.len())
-            .map_err(|_| RenderError::HeatField("热点实例数量超过 u32".to_owned()))?;
-
-        if let Some(hover) = hover {
-            let ring = RingInstance {
-                center: hover.screen_px,
-                radius: hover.radius_px,
-                _pad: 0.0,
-                color: self.theme.palette.accent.to_linear(),
+    /// 纯场景实例 → GPU 实例：这里只做颜色选择，几何与强度已在场景层定好。
+    fn frame_hot_instances(&self, frame: &SceneFrame) -> Vec<HotInstance> {
+        let mut instances = Vec::with_capacity(frame.spots.len());
+        for spot in &frame.spots {
+            let srgb = if spot.trail {
+                self.theme.palette.migration_trail
+            } else {
+                self.theme.hotspot_color(spot.heat)
             };
-            self.queue
-                .write_buffer(&self.ring_buffer, 0, bytemuck::bytes_of(&ring));
-        }
-
-        if self.hot_count > 0 {
-            self.ensure_glow(camera)?;
-        }
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("pinfall_render.encoder"),
+            let mut color = srgb.to_linear();
+            color[3] = if spot.trail {
+                spot.alpha
+            } else {
+                self.theme.hotspot_alpha(spot.heat) * spot.alpha
+            };
+            instances.push(HotInstance {
+                world: spot.world,
+                color,
+                size_scale: spot.size_scale,
+                lift: spot.lift_px,
+                glow: spot.glow,
+                _pad: 0.0,
             });
-
-        let clear = {
-            let canvas = self.theme.palette.canvas.to_linear();
-            wgpu::Color {
-                r: f64::from(canvas[0]),
-                g: f64::from(canvas[1]),
-                b: f64::from(canvas[2]),
-                a: 1.0,
-            }
-        };
-
-        {
-            let mut pass = begin_pass(
-                &mut encoder,
-                "pinfall_render.base_pass",
-                target,
-                wgpu::LoadOp::Clear(clear),
-            );
-            pass.set_pipeline(&self.base_pipeline);
-            pass.set_bind_group(0, &self.globals_bind_group, &[]);
-            pass.set_vertex_buffer(0, self.base_buffer.slice(..));
-            pass.draw(0..6, 0..self.base_count);
         }
-
-        if self.hot_count > 0 {
-            let glow = self.glow.as_ref().expect("光晕目标已创建");
-            {
-                let mut pass = begin_pass(
-                    &mut encoder,
-                    "pinfall_render.glow_intensity",
-                    &glow.view_a,
-                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                );
-                pass.set_pipeline(&self.glow_pipeline);
-                pass.set_bind_group(0, &self.globals_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.hot_buffer.slice(..));
-                pass.draw(0..6, 0..self.hot_count);
-            }
-            {
-                let mut pass = begin_pass(
-                    &mut encoder,
-                    "pinfall_render.blur_h",
-                    &glow.view_b,
-                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                );
-                pass.set_pipeline(&self.blur_pipeline);
-                pass.set_bind_group(0, &glow.bind_a, &[]);
-                pass.set_bind_group(1, &self.blur_bind_h, &[]);
-                pass.draw(0..3, 0..1);
-            }
-            {
-                let mut pass = begin_pass(
-                    &mut encoder,
-                    "pinfall_render.blur_v",
-                    &glow.view_a,
-                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                );
-                pass.set_pipeline(&self.blur_pipeline);
-                pass.set_bind_group(0, &glow.bind_b, &[]);
-                pass.set_bind_group(1, &self.blur_bind_v, &[]);
-                pass.draw(0..3, 0..1);
-            }
-            {
-                let mut pass = begin_pass(
-                    &mut encoder,
-                    "pinfall_render.composite",
-                    target,
-                    wgpu::LoadOp::Load,
-                );
-                pass.set_pipeline(&self.composite_pipeline);
-                pass.set_bind_group(0, &self.globals_bind_group, &[]);
-                pass.set_bind_group(1, &glow.bind_a, &[]);
-                pass.draw(0..3, 0..1);
-            }
-        }
-
-        if self.hot_count > 0 || hover.is_some() {
-            let mut pass = begin_pass(
-                &mut encoder,
-                "pinfall_render.overlay",
-                target,
-                wgpu::LoadOp::Load,
-            );
-            if self.hot_count > 0 {
-                pass.set_pipeline(&self.hot_pipeline);
-                pass.set_bind_group(0, &self.globals_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.hot_buffer.slice(..));
-                pass.draw(0..6, 0..self.hot_count);
-            }
-            if hover.is_some() {
-                pass.set_pipeline(&self.ring_pipeline);
-                pass.set_bind_group(0, &self.globals_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.ring_buffer.slice(..));
-                pass.draw(0..6, 0..1);
-            }
-        }
-
-        self.queue.submit(Some(encoder.finish()));
-        Ok(())
+        instances
     }
 
     fn build_hot_instances(&self, map: &DotMap, scene: &HeatScene, t_ms: f64) -> Vec<HotInstance> {
@@ -776,6 +866,37 @@ impl MapRenderer {
                 });
         }
         self.base_signature = Some(map.signature());
+        self.base_key = None;
+        Ok(())
+    }
+
+    /// 新路径基础层：只随 (地图签名, 档位, 步长) 变化，避免每帧重传顶点。
+    fn ensure_frame_base(&mut self, frame: &SceneFrame) -> Result<()> {
+        let key = frame.base.key();
+        if self.base_key == Some(key) {
+            return Ok(());
+        }
+        let points = frame.base.points();
+        self.base_count = u32::try_from(points.len())
+            .map_err(|_| RenderError::GridAsset("陆地点数量超过 u32".to_owned()))?;
+        if points.is_empty() {
+            self.base_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("pinfall_render.base_buffer_empty"),
+                size: 8,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        } else {
+            self.base_buffer = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("pinfall_render.base_buffer_frame"),
+                    contents: bytemuck::cast_slice(points),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+        }
+        self.base_key = Some(key);
+        self.base_signature = None;
         Ok(())
     }
 
