@@ -463,9 +463,17 @@
     }
   },
   "heatfield": {
-    "algo_version": "heat-0.3.0+geo-0.2.0+kw-0.2.0",
+    "algo_version": "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0",
     "cells": [
       {
+        "baseline": {
+          "mean_coverage": 0.0,
+          "state_basis": "no_baseline",
+          "std_coverage": 0.0,
+          "windows": 0,
+          "z_saturated": false,
+          "zero_windows": 0
+        },
         "breakdown": {
           "concentration": 0.5,
           "concentration_raw": 0.5,
@@ -477,6 +485,10 @@
           "velocity": 0.5,
           "velocity_z": 0.0
         },
+        "degenerate_components": [
+          "sources",
+          "velocity"
+        ],
         "doc_count": 3,
         "heat": 1.0,
         "independent_sources": 1,
@@ -488,6 +500,7 @@
           "id": 1850147,
           "kind": "city"
         },
+        "raw_score": 3.0,
         "state": "unknown",
         "top_keywords": [
           0,
@@ -497,6 +510,14 @@
         "trend": "flat"
       },
       {
+        "baseline": {
+          "mean_coverage": 0.0,
+          "state_basis": "no_baseline",
+          "std_coverage": 0.0,
+          "windows": 0,
+          "z_saturated": false,
+          "zero_windows": 0
+        },
         "breakdown": {
           "concentration": 0.5,
           "concentration_raw": 0.5,
@@ -508,6 +529,10 @@
           "velocity": 0.5,
           "velocity_z": 0.0
         },
+        "degenerate_components": [
+          "sources",
+          "velocity"
+        ],
         "doc_count": 2,
         "heat": 0.3925,
         "independent_sources": 1,
@@ -519,6 +544,7 @@
           "id": "UA",
           "kind": "country"
         },
+        "raw_score": 2.0,
         "state": "unknown",
         "top_keywords": [
           3,
@@ -527,6 +553,14 @@
         "trend": "flat"
       },
       {
+        "baseline": {
+          "mean_coverage": 0.0,
+          "state_basis": "no_baseline",
+          "std_coverage": 0.0,
+          "windows": 0,
+          "z_saturated": false,
+          "zero_windows": 0
+        },
         "breakdown": {
           "concentration": 1.0,
           "concentration_raw": 1.0,
@@ -538,6 +572,10 @@
           "velocity": 0.5,
           "velocity_z": 0.0
         },
+        "degenerate_components": [
+          "sources",
+          "velocity"
+        ],
         "doc_count": 1,
         "heat": 0.0,
         "independent_sources": 1,
@@ -549,6 +587,7 @@
           "id": 2643743,
           "kind": "city"
         },
+        "raw_score": 1.0,
         "state": "unknown",
         "top_keywords": [
           0
@@ -633,7 +672,24 @@
         "tf_idf": 0.47
       }
     ],
-    "schema": 2,
+    "provenance": {
+      "baseline_windows": 0,
+      "deduplicated_documents": 0,
+      "gdelt_batches_expected": null,
+      "gdelt_batches_observed": 0,
+      "input_documents": 6,
+      "min_history_windows": 14,
+      "normalization": "minmax",
+      "publishers": 1,
+      "sustained_windows_reachable": false,
+      "time_quality": {
+        "batch_only": 0,
+        "day_only": 0,
+        "precisely_published": 6
+      },
+      "unanchored_documents": 0
+    },
+    "schema": 3,
     "window": {
       "end_utc": "2026-12-11T00:00:00Z",
       "granularity": "day",

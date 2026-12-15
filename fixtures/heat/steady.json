@@ -1,7 +1,15 @@
 {
-  "algo_version": "heat-0.3.0+geo-0.2.0+kw-0.2.0",
+  "algo_version": "heat-0.4.0+geo-0.2.0+kw-0.2.0+src-0.1.0",
   "cells": [
     {
+      "baseline": {
+        "mean_coverage": 10.0,
+        "state_basis": "statistical",
+        "std_coverage": 2.0,
+        "windows": 28,
+        "z_saturated": false,
+        "zero_windows": 0
+      },
       "breakdown": {
         "concentration": 0.5333,
         "concentration_raw": 0.5333,
@@ -24,6 +32,7 @@
         "id": 2988507,
         "kind": "city"
       },
+      "raw_score": 11.0,
       "state": "sustained",
       "top_keywords": [
         0,
@@ -33,6 +42,14 @@
       "trend": "up"
     },
     {
+      "baseline": {
+        "mean_coverage": 10.0,
+        "state_basis": "statistical",
+        "std_coverage": 2.0,
+        "windows": 28,
+        "z_saturated": false,
+        "zero_windows": 0
+      },
       "breakdown": {
         "concentration": 0.6667,
         "concentration_raw": 0.6667,
@@ -55,6 +72,7 @@
         "id": 2950159,
         "kind": "city"
       },
+      "raw_score": 10.0,
       "state": "sustained",
       "top_keywords": [
         0,
@@ -63,6 +81,14 @@
       "trend": "flat"
     },
     {
+      "baseline": {
+        "mean_coverage": 10.0,
+        "state_basis": "statistical",
+        "std_coverage": 2.0,
+        "windows": 28,
+        "z_saturated": false,
+        "zero_windows": 0
+      },
       "breakdown": {
         "concentration": 0.7273,
         "concentration_raw": 0.7273,
@@ -85,6 +111,7 @@
         "id": 3117735,
         "kind": "city"
       },
+      "raw_score": 9.0,
       "state": "sustained",
       "top_keywords": [
         0,
@@ -154,7 +181,24 @@
       "tf_idf": 0.41
     }
   ],
-  "schema": 2,
+  "provenance": {
+    "baseline_windows": 28,
+    "deduplicated_documents": 0,
+    "gdelt_batches_expected": null,
+    "gdelt_batches_observed": 0,
+    "input_documents": 30,
+    "min_history_windows": 14,
+    "normalization": "minmax",
+    "publishers": 9,
+    "sustained_windows_reachable": true,
+    "time_quality": {
+      "batch_only": 0,
+      "day_only": 0,
+      "precisely_published": 30
+    },
+    "unanchored_documents": 0
+  },
+  "schema": 3,
   "window": {
     "end_utc": "2026-12-11T00:00:00Z",
     "granularity": "day",

@@ -1,0 +1,38 @@
+{
+  "schema": 2,
+  "weights": {
+    "coverage": 0.3,
+    "sources": 0.25,
+    "velocity": 0.25,
+    "recency": 0.1,
+    "concentration": 0.1
+  },
+  "baseline_windows": {
+    "day": 28,
+    "week": 8,
+    "month": 8
+  },
+  "min_history_windows": {
+    "day": 14,
+    "week": 4,
+    "month": 6
+  },
+  "normalization": {
+    "kind": "minmax"
+  },
+  "hint_radius_km": 250.0,
+  "half_life_ratio": 0.3333,
+  "state": {
+    "erupt_z": 3.0,
+    "heat_z": 1.0,
+    "fade_z": -3.0,
+    "sustained_windows": 3,
+    "top_k": 10
+  },
+  "keyword": {
+    "min_df": 3,
+    "max_terms": 200,
+    "ngram_max": 3,
+    "burst_baseline_days": 28
+  }
+}

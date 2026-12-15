@@ -5,10 +5,13 @@ use pinfall_types::{
     HeatConfig, HeatField, HotState, LAND_NO_COUNTRY, PlaceId,
 };
 
+const V3_SAMPLE: &str = include_str!("../../../fixtures/heatfield.v3.sample.json");
+const V2_SAMPLE: &str = include_str!("../../../fixtures/heatfield.sample.json");
+
 #[test]
 fn heatfield_fixture_is_canonical_and_valid() {
-    let raw = include_str!("../../../fixtures/heatfield.sample.json");
-    let field: HeatField = serde_json::from_str(raw).expect("夹具必须可解析为 HeatField v2");
+    let raw = V3_SAMPLE;
+    let field: HeatField = serde_json::from_str(raw).expect("夹具必须可解析为 HeatField v3");
     field.validate().expect("夹具必须通过全量校验");
 
     let reserialized = pinfall_types::to_canonical_json_pretty(&field).expect("重新序列化");
@@ -19,12 +22,12 @@ fn heatfield_fixture_is_canonical_and_valid() {
     );
     assert_eq!(field.algo_version, AlgoVersion::current().to_string());
     assert_eq!(field.schema, HeatField::SCHEMA);
-    assert_eq!(HeatField::SCHEMA, 2);
+    assert_eq!(HeatField::SCHEMA, 3);
 }
 
 #[test]
 fn unknown_state_roundtrips_through_canonical_json() {
-    let raw = include_str!("../../../fixtures/heatfield.sample.json");
+    let raw = V3_SAMPLE;
     let mut field: HeatField = serde_json::from_str(raw).expect("夹具可解析");
     field.cells[0].state = HotState::Unknown;
 
@@ -36,8 +39,29 @@ fn unknown_state_roundtrips_through_canonical_json() {
 }
 
 #[test]
+fn new_state_roundtrips_through_canonical_json() {
+    let raw = V3_SAMPLE;
+    let mut field: HeatField = serde_json::from_str(raw).expect("夹具可解析");
+    let cell = &mut field.cells[0];
+    cell.state = HotState::New;
+    cell.baseline = pinfall_types::CellBaseline {
+        windows: 28,
+        zero_windows: 28,
+        mean_coverage: 0.0,
+        std_coverage: 0.0,
+        state_basis: pinfall_types::StateBasis::NoHistory,
+        z_saturated: true,
+    };
+
+    let json = pinfall_types::to_canonical_json(&field).expect("序列化 new");
+    assert!(json.contains("\"state\":\"new\""), "{json}");
+    let decoded: HeatField = serde_json::from_str(&json).expect("反序列化 new");
+    decoded.validate().expect("首次出现的快照必须合法");
+}
+
+#[test]
 fn schema_v1_snapshot_is_explicitly_rejected() {
-    let raw = include_str!("../../../fixtures/heatfield.sample.json");
+    let raw = V3_SAMPLE;
     let mut value: serde_json::Value = serde_json::from_str(raw).expect("夹具可解析");
     value["schema"] = serde_json::Value::from(1);
     let field: HeatField = serde_json::from_value(value).expect("v1 的已知枚举仍可解析");
@@ -46,14 +70,47 @@ fn schema_v1_snapshot_is_explicitly_rejected() {
         field.validate(),
         Err(Error::UnsupportedSchema {
             found: 1,
-            supported: 2
+            supported: 3
         })
     ));
 }
 
 #[test]
+fn frozen_v2_snapshot_is_explicitly_rejected() {
+    let value: serde_json::Value = serde_json::from_str(V2_SAMPLE).expect("v2 金样可解析");
+    assert_eq!(value["schema"], serde_json::Value::from(2));
+    let field: HeatField = serde_json::from_value(value).expect("v3 读取器仍能解析 v2 的字段");
+
+    assert!(matches!(
+        field.validate(),
+        Err(Error::UnsupportedSchema {
+            found: 2,
+            supported: 3
+        })
+    ));
+    // 旧三段算法版本同样必须被拒绝，不能因为 schema 检查被绕过。
+    assert!(AlgoVersion::parse("heat-0.3.0+geo-0.2.0+kw-0.2.0").is_err());
+}
+
+#[test]
+fn v3_snapshot_requires_provenance_and_evidence() {
+    let mut value: serde_json::Value = serde_json::from_str(V3_SAMPLE).expect("夹具可解析");
+    value.as_object_mut().expect("对象").remove("provenance");
+    let field: HeatField = serde_json::from_value(value).expect("缺 provenance 仍可解析");
+    assert!(
+        field.validate().is_err(),
+        "缺少 provenance 的 v3 快照必须显式失败"
+    );
+
+    let mut value: serde_json::Value = serde_json::from_str(V3_SAMPLE).expect("夹具可解析");
+    value["cells"][0]["baseline"]["mean_coverage"] = serde_json::Value::from(-1.0);
+    let field: HeatField = serde_json::from_value(value).expect("负数基线仍可解析");
+    assert!(field.validate().is_err(), "负数基线必须显式失败");
+}
+
+#[test]
 fn excessive_json_precision_is_rejected_before_narrowing() {
-    let raw = include_str!("../../../fixtures/heatfield.sample.json");
+    let raw = V3_SAMPLE;
     for invalid in [0.423_456, 0.420_000_001] {
         let mut value: serde_json::Value = serde_json::from_str(raw).expect("夹具可解析");
         value["cells"][0]["breakdown"]["concentration_raw"] = serde_json::Value::from(invalid);
@@ -110,7 +167,9 @@ fn landing_without_country_stays_neutral() {
 #[test]
 fn embedded_heat_config_is_valid() {
     let config = HeatConfig::load_embedded().expect("内嵌配置必须合法");
-    assert_eq!(config.baseline_days, 28);
+    assert_eq!(config.baseline_windows.day, 28);
+    assert_eq!(config.baseline_windows.week, 8);
+    assert!(config.baseline_windows.month >= 6);
     assert_eq!(config.state.top_k, 10);
 }
 
@@ -125,8 +184,7 @@ fn sample_places_are_stable_ids() {
 
 #[test]
 fn digest_is_reproducible() {
-    let raw = include_str!("../../../fixtures/heatfield.sample.json");
-    let field: HeatField = serde_json::from_str(raw).expect("夹具可解析");
+    let field: HeatField = serde_json::from_str(V3_SAMPLE).expect("夹具可解析");
     let first = pinfall_types::canonical_digest(&field).expect("摘要");
     let second = pinfall_types::canonical_digest(&field).expect("摘要");
     assert_eq!(first, second);

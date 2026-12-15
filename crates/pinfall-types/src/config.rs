@@ -3,9 +3,47 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::heat::Normalization;
+use crate::time::Granularity;
 
 /// 配置结构版本。
-pub const CONFIG_SCHEMA: u16 = 1;
+///
+/// v2 相对 v1：`baseline_days` 改为按粒度的 `baseline_windows`，新增
+/// `min_history_windows`（统计显著所需最小历史窗口数）、`normalization.kind`
+/// 与 `hint_radius_km`。v1 配置只保留为显式拒绝用例，代码只加载 v2。
+pub const CONFIG_SCHEMA: u16 = 2;
+
+/// 按粒度给出的窗口数。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GranularityWindows {
+    /// 日窗口。
+    pub day: u32,
+    /// 周窗口。
+    pub week: u32,
+    /// 月窗口。
+    pub month: u32,
+}
+
+impl GranularityWindows {
+    /// 取该粒度对应的值。
+    ///
+    /// 自定义窗口没有对应的粒度规则，按日窗口规则处理；`baseline_from_store`
+    /// 本身拒绝为自定义窗口装配基线，因此这里只影响手工构造的输入。
+    pub const fn for_granularity(&self, granularity: Granularity) -> u32 {
+        match granularity {
+            Granularity::Day | Granularity::Custom => self.day,
+            Granularity::Week => self.week,
+            Granularity::Month => self.month,
+        }
+    }
+}
+
+/// 窗口内归一化配置。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NormalizationConfig {
+    /// 归一化类型。
+    pub kind: Normalization,
+}
 
 /// 五项分项权重。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,8 +110,15 @@ pub struct HeatConfig {
     pub schema: u16,
     /// 五项权重。
     pub weights: HeatWeights,
-    /// 基线覆盖天数。
-    pub baseline_days: u32,
+    /// 按粒度要求的基线窗口数。
+    pub baseline_windows: GranularityWindows,
+    /// 按粒度要求的统计显著最小历史窗口数。
+    pub min_history_windows: GranularityWindows,
+    /// 窗口内归一化方式。
+    pub normalization: NormalizationConfig,
+    /// 地理提示的最大半径（公里）。
+    #[serde(with = "crate::serde_f32_4dp")]
+    pub hint_radius_km: f32,
     /// 半衰期占窗口长度的比例。
     #[serde(with = "crate::serde_f32_4dp")]
     pub half_life_ratio: f32,
@@ -85,7 +130,7 @@ pub struct HeatConfig {
 
 impl HeatConfig {
     /// 随二进制内嵌的默认配置。
-    pub const EMBEDDED: &'static str = include_str!("../../../assets/heat.config.v1.json");
+    pub const EMBEDDED: &'static str = include_str!("../../../assets/heat.config.v2.json");
 
     /// 解析内嵌默认配置并校验。
     pub fn load_embedded() -> Result<Self> {
@@ -94,7 +139,17 @@ impl HeatConfig {
         Ok(config)
     }
 
-    /// 全量校验：权重和、阈值顺序、非零次数。
+    /// 该粒度要求的基线窗口数。
+    pub const fn baseline_windows_for(&self, granularity: Granularity) -> u32 {
+        self.baseline_windows.for_granularity(granularity)
+    }
+
+    /// 该粒度要求的统计显著最小历史窗口数。
+    pub const fn min_history_windows_for(&self, granularity: Granularity) -> u32 {
+        self.min_history_windows.for_granularity(granularity)
+    }
+
+    /// 全量校验：权重和、阈值顺序、基线窗口与证据下限。
     pub fn validate(&self) -> Result<()> {
         if self.schema != CONFIG_SCHEMA {
             return Err(Error::UnsupportedSchema {
@@ -128,8 +183,45 @@ impl HeatConfig {
                 self.half_life_ratio
             )));
         }
-        if self.baseline_days == 0 {
-            return Err(Error::InvalidConfig("baseline_days 必须为正".to_owned()));
+        if !(self.hint_radius_km.is_finite() && self.hint_radius_km > 0.0) {
+            return Err(Error::InvalidConfig(format!(
+                "hint_radius_km 必须为正：{}",
+                self.hint_radius_km
+            )));
+        }
+        let baseline = [
+            ("baseline_windows.day", self.baseline_windows.day),
+            ("baseline_windows.week", self.baseline_windows.week),
+            ("baseline_windows.month", self.baseline_windows.month),
+        ];
+        for (field, value) in baseline {
+            if value == 0 {
+                return Err(Error::InvalidConfig(format!("{field} 必须为正")));
+            }
+        }
+        let min_history = [
+            ("min_history_windows.day", self.min_history_windows.day),
+            ("min_history_windows.week", self.min_history_windows.week),
+            ("min_history_windows.month", self.min_history_windows.month),
+        ];
+        for (field, value) in min_history {
+            if value == 0 {
+                return Err(Error::InvalidConfig(format!("{field} 必须为正")));
+            }
+        }
+        // 月窗口样本本来就少：少于 6 个历史窗口时不得自称统计显著。
+        if self.baseline_windows.month < 6 || self.min_history_windows.month < 6 {
+            return Err(Error::InvalidConfig(
+                "月粒度基线窗口与最小历史窗口都必须至少为 6".to_owned(),
+            ));
+        }
+        if self.min_history_windows.day > self.baseline_windows.day
+            || self.min_history_windows.week > self.baseline_windows.week
+            || self.min_history_windows.month > self.baseline_windows.month
+        {
+            return Err(Error::InvalidConfig(
+                "min_history_windows 不得超过对应粒度的 baseline_windows".to_owned(),
+            ));
         }
         if !(self.state.fade_z < self.state.heat_z && self.state.heat_z < self.state.erupt_z) {
             return Err(Error::InvalidConfig(
@@ -158,8 +250,25 @@ mod tests {
     fn embedded_config_is_valid() {
         let config = HeatConfig::load_embedded().expect("内嵌配置必须合法");
         assert_eq!(config.schema, CONFIG_SCHEMA);
-        assert_eq!(config.baseline_days, 28);
+        assert_eq!(config.baseline_windows.day, 28);
+        assert_eq!(config.baseline_windows.week, 8);
+        assert_eq!(config.baseline_windows.month, 8);
+        assert_eq!(config.min_history_windows.day, 14);
+        assert_eq!(config.normalization.kind, Normalization::MinMax);
         assert!((config.weights.sum() - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn schema_v1_is_rejected() {
+        let mut config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        config.schema = 1;
+        assert!(matches!(
+            config.validate(),
+            Err(Error::UnsupportedSchema {
+                found: 1,
+                supported: 2
+            })
+        ));
     }
 
     #[test]
@@ -173,6 +282,31 @@ mod tests {
     fn rejects_weight_sum_off_by_more_than_tolerance() {
         let mut config = HeatConfig::load_embedded().expect("内嵌配置合法");
         config.weights.coverage = 0.5;
+        assert!(matches!(config.validate(), Err(Error::InvalidConfig(_))));
+    }
+
+    #[test]
+    fn rejects_month_history_below_six() {
+        let mut config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        config.min_history_windows.month = 5;
+        assert!(matches!(config.validate(), Err(Error::InvalidConfig(_))));
+
+        let mut config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        config.baseline_windows.month = 5;
+        assert!(matches!(config.validate(), Err(Error::InvalidConfig(_))));
+    }
+
+    #[test]
+    fn rejects_min_history_above_baseline() {
+        let mut config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        config.min_history_windows.day = config.baseline_windows.day + 1;
+        assert!(matches!(config.validate(), Err(Error::InvalidConfig(_))));
+    }
+
+    #[test]
+    fn rejects_non_positive_hint_radius() {
+        let mut config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        config.hint_radius_km = 0.0;
         assert!(matches!(config.validate(), Err(Error::InvalidConfig(_))));
     }
 }

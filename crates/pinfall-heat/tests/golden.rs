@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use chrono::{TimeZone, Utc};
 use pinfall_heat::{compute, scenarios};
 use pinfall_types::{
-    Baseline, Granularity, HeatInput, HotState, KeywordSet, Trend, Window, to_canonical_json,
-    to_canonical_json_pretty,
+    Baseline, ComponentKey, Granularity, HeatInput, HotState, KeywordSet, Normalization,
+    StateBasis, Trend, Window, to_canonical_json, to_canonical_json_pretty,
 };
 
 fn fixture_path(name: &str) -> PathBuf {
@@ -124,6 +124,7 @@ fn empty_input_returns_valid_empty_field() {
         docs: Vec::new(),
         keywords: KeywordSet::empty(window),
         baseline: Baseline::default(),
+        provenance: pinfall_types::ProvenanceInput::default(),
     };
     let field = compute(&input, &scenarios::config()).expect("空输入不是错误");
     field.validate().expect("空场必须合法");
@@ -168,4 +169,155 @@ fn missing_local_counts_fall_back_to_sources_not_global_tf() {
         .find(|cell| cell.name_en == "Berlin")
         .expect("柏林在场");
     assert_eq!(berlin.breakdown.concentration_raw, 0.4);
+}
+
+fn cell_named<'a>(field: &'a pinfall_types::HeatField, name: &str) -> &'a pinfall_types::HeatCell {
+    field
+        .cells
+        .iter()
+        .find(|cell| cell.name_en == name)
+        .unwrap_or_else(|| panic!("{name} 必须在场"))
+}
+
+#[test]
+fn first_appearance_is_new_not_erupting() {
+    let mut input = scenarios::erupting();
+    let tokyo = cell_named(&compute(&input, &scenarios::config()).expect("基准"), "Tokyo").place.clone();
+    input
+        .baseline
+        .per_place
+        .retain(|(place, _)| place != &tokyo);
+    input.baseline.previous_ranking.retain(|place| place != &tokyo);
+
+    let field = compute(&input, &scenarios::config()).expect("首次出现场景可计算");
+    let cell = cell_named(&field, "Tokyo");
+    assert_eq!(cell.state, HotState::New);
+    assert_eq!(cell.baseline.state_basis, StateBasis::NoHistory);
+    assert_eq!(cell.baseline.history_windows(), 0);
+    assert!(cell.baseline.z_saturated);
+    assert_ne!(cell.state, HotState::Erupting);
+}
+
+#[test]
+fn zero_variance_history_is_event_only() {
+    let mut input = scenarios::erupting();
+    input.baseline.per_place[0].1.std_coverage = 0.0;
+    input.baseline.per_place[0].1.zero_windows = 0;
+    let field = compute(&input, &scenarios::config()).expect("零方差场景可计算");
+    let tokyo = cell_named(&field, "Tokyo");
+    assert_eq!(tokyo.baseline.state_basis, StateBasis::EventOnly);
+    assert!(tokyo.baseline.z_saturated);
+}
+
+#[test]
+fn month_window_with_thin_history_cannot_be_significant() {
+    let window = Window::ending_at(
+        Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0)
+            .single()
+            .expect("固定时刻"),
+        Granularity::Month,
+    )
+    .expect("合法月窗口");
+    let mut input = scenarios::erupting();
+    input.window = window;
+    input.baseline = Baseline {
+        requested_windows: 8,
+        window_samples: 2,
+        previous_ranking: input.baseline.previous_ranking.clone(),
+        per_place: input
+            .baseline
+            .per_place
+            .iter()
+            .map(|(place, stats)| {
+                (
+                    place.clone(),
+                    pinfall_types::PlaceBaseline {
+                        mean_coverage: stats.mean_coverage,
+                        std_coverage: stats.std_coverage,
+                        samples: 2,
+                        zero_windows: 0,
+                    },
+                )
+            })
+            .collect(),
+    };
+
+    let field = compute(&input, &scenarios::config()).expect("月窗口场景可计算");
+    let tokyo = cell_named(&field, "Tokyo");
+    assert_eq!(tokyo.baseline.state_basis, StateBasis::ThinHistory);
+    assert_ne!(tokyo.state, HotState::Erupting);
+    assert_eq!(field.provenance.baseline_windows, 2);
+    assert_eq!(field.provenance.min_history_windows, 6);
+    assert!(!field.provenance.sustained_windows_reachable);
+}
+
+#[test]
+fn all_three_normalizations_are_supported_and_recorded() {
+    let input = scenarios::steady();
+    for kind in [
+        Normalization::MinMax,
+        Normalization::Rank,
+        Normalization::Log,
+    ] {
+        let mut config = scenarios::config();
+        config.normalization.kind = kind;
+        let field = compute(&input, &config).expect("归一化模式必须可计算");
+        assert_eq!(field.provenance.normalization, kind);
+        assert!(field.cells.iter().all(|cell| (0.0..=1.0).contains(&cell.heat)));
+        // 报道数最多的巴黎在各模式下热度都不低于最少者。
+        let paris = cell_named(&field, "Paris").heat;
+        let madrid = cell_named(&field, "Madrid").heat;
+        assert!(paris >= madrid, "{kind:?}: Paris {paris} < Madrid {madrid}");
+    }
+}
+
+#[test]
+fn raw_score_is_comparable_across_windows_while_heat_is_not() {
+    let config = scenarios::config();
+    let base = compute(&scenarios::erupting(), &config).expect("基准场景");
+    let tokyo_raw = cell_named(&base, "Tokyo").raw_score;
+
+    let mut louder = scenarios::erupting();
+    for doc in &mut louder.docs {
+        doc.doc.title.push('!');
+    }
+    // 给大阪追加 200 篇报道：东京的窗口内热度被压缩，但绝对强度不变。
+    for index in 0..200 {
+        let mut extra = louder.docs[0].clone();
+        let url = format!("https://tokyo-extra.example/{index}");
+        extra.doc.id = pinfall_types::DocId::from_url(&url);
+        extra.doc.canonical_url = url;
+        extra.places[0].place = cell_named(&base, "Osaka").place.clone();
+        extra.places[0].name_en = "Osaka".to_owned();
+        louder.docs.push(extra);
+    }
+
+    let field = compute(&louder, &config).expect("加压场景可计算");
+    assert_eq!(cell_named(&field, "Tokyo").raw_score, tokyo_raw);
+    assert!(
+        cell_named(&field, "Tokyo").heat < 1.0,
+        "heat 仍是窗口内展示量，会被更多报道的地点压下去"
+    );
+    assert!(
+        cell_named(&field, "Osaka").raw_score > cell_named(&field, "Tokyo").raw_score,
+        "绝对强度按报道数落地"
+    );
+}
+
+#[test]
+fn constant_recency_is_marked_degenerate() {
+    let mut input = scenarios::erupting();
+    let start = input.window.start_utc;
+    for doc in &mut input.docs {
+        doc.doc.published_at = Some(start);
+    }
+    let field = compute(&input, &scenarios::config()).expect("批次时间场景可计算");
+    for cell in &field.cells {
+        assert!(
+            cell.degenerate_components
+                .contains(&ComponentKey::Recency),
+            "{} 的 recency 在批次时间下恒定，必须被标注",
+            cell.name_en
+        );
+    }
 }

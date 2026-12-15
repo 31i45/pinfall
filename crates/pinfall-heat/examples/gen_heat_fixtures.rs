@@ -64,6 +64,7 @@ fn regenerate_cassette(path: &Path, config: &HeatConfig) -> Result<(), Box<dyn s
         docs: serde_json::from_value::<Vec<AnchoredDocument>>(cassette["anchored"].clone())?,
         keywords,
         baseline: Baseline::default(),
+        provenance: pinfall_types::ProvenanceInput::default(),
     };
     let keywords_json = to_canonical_json_pretty(&input.keywords)?;
     let field = to_canonical_json_pretty(&compute(&input, config)?)?;

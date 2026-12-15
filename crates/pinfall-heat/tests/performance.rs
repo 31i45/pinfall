@@ -88,7 +88,7 @@ fn synthetic_input() -> HeatInput {
         .collect();
 
     let baseline = Baseline {
-        baseline_days: 28,
+        requested_windows: 28,
         window_samples: 28,
         previous_ranking: places.clone(),
         per_place: places
@@ -100,6 +100,7 @@ fn synthetic_input() -> HeatInput {
                         mean_coverage: 50.0,
                         std_coverage: 10.0,
                         samples: 28,
+                        zero_windows: 0,
                     },
                 )
             })
@@ -115,6 +116,7 @@ fn synthetic_input() -> HeatInput {
             place_tf,
         },
         baseline,
+        provenance: pinfall_types::ProvenanceInput::default(),
     }
 }
 

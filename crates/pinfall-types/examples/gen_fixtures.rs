@@ -1,13 +1,16 @@
-//! 生成 S0 的两份夹具：`fixtures/heatfield.sample.json` 与 `fixtures/world.grid.sample.bin`。
+//! 生成夹具：`fixtures/heatfield.v3.sample.json` 与 `fixtures/world.grid.sample.bin`。
 //!
 //! 运行：`cargo run -p pinfall-types --example gen_fixtures`
 //!
 //! 夹具是确定性产物：同一份代码重复运行必须产出字节一致的文件。
+//! `fixtures/heatfield.sample.json` 是冻结的 v2 金样，只作为「旧快照必须被拒绝」的
+//! 用例保留，本示例不再写入它。
 
 use chrono::{DateTime, TimeZone, Utc};
 use pinfall_types::{
-    AlgoVersion, Breakdown, COUNTRY_BASE, CityId, CountryCode, GRID_VERSION, GridAsset, GridLevel,
-    HeatCell, HeatField, HotState, KeywordSummary, Lang, PlaceId, Projection, Trend, Window,
+    AlgoVersion, Breakdown, COUNTRY_BASE, CellBaseline, CityId, CountryCode, GRID_VERSION,
+    GridAsset, GridLevel, HeatCell, HeatField, HotState, KeywordSummary, Lang, Normalization,
+    PlaceId, Projection, Provenance, StateBasis, TimeQualityDistribution, Trend, Window,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -16,13 +19,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let heat = sample_heatfield()?;
     let heat_text = pinfall_types::to_canonical_json_pretty(&heat)? + "\n";
-    std::fs::write(root.join("fixtures/heatfield.sample.json"), &heat_text)?;
+    std::fs::write(root.join("fixtures/heatfield.v3.sample.json"), &heat_text)?;
 
     let grid = sample_grid()?;
     let grid_bytes = grid.encode()?;
     std::fs::write(root.join("fixtures/world.grid.sample.bin"), &grid_bytes)?;
 
-    println!("heatfield.sample.json  {} 字节", heat_text.len());
+    println!("heatfield.v3.sample.json  {} 字节", heat_text.len());
     println!("world.grid.sample.bin  {} 字节", grid_bytes.len());
     Ok(())
 }
@@ -95,6 +98,7 @@ fn sample_heatfield() -> Result<HeatField, Box<dyn std::error::Error>> {
             lat: 35.6895,
             lon: 139.6917,
             heat: 0.92,
+            raw_score: 184.0,
             breakdown: Breakdown {
                 coverage: 0.88,
                 sources: 0.74,
@@ -106,6 +110,15 @@ fn sample_heatfield() -> Result<HeatField, Box<dyn std::error::Error>> {
                 velocity_z: 4.21,
                 concentration_raw: 0.42,
             },
+            baseline: CellBaseline {
+                windows: 28,
+                zero_windows: 2,
+                mean_coverage: 118.0,
+                std_coverage: 26.0,
+                state_basis: StateBasis::Statistical,
+                z_saturated: false,
+            },
+            degenerate_components: Vec::new(),
             top_keywords: vec![0, 1, 2],
             state: HotState::Erupting,
             trend: Trend::Up,
@@ -119,6 +132,7 @@ fn sample_heatfield() -> Result<HeatField, Box<dyn std::error::Error>> {
             lat: 49.0,
             lon: 32.0,
             heat: 0.74,
+            raw_score: 96.0,
             breakdown: Breakdown {
                 coverage: 0.69,
                 sources: 0.58,
@@ -130,6 +144,15 @@ fn sample_heatfield() -> Result<HeatField, Box<dyn std::error::Error>> {
                 velocity_z: 1.83,
                 concentration_raw: 0.33,
             },
+            baseline: CellBaseline {
+                windows: 28,
+                zero_windows: 6,
+                mean_coverage: 70.0,
+                std_coverage: 12.0,
+                state_basis: StateBasis::Statistical,
+                z_saturated: false,
+            },
+            degenerate_components: Vec::new(),
             top_keywords: vec![3, 4],
             state: HotState::Heating,
             trend: Trend::Up,
@@ -143,6 +166,7 @@ fn sample_heatfield() -> Result<HeatField, Box<dyn std::error::Error>> {
             lat: 51.5074,
             lon: -0.1278,
             heat: 0.61,
+            raw_score: 71.0,
             breakdown: Breakdown {
                 coverage: 0.55,
                 sources: 0.47,
@@ -154,6 +178,15 @@ fn sample_heatfield() -> Result<HeatField, Box<dyn std::error::Error>> {
                 velocity_z: -1.24,
                 concentration_raw: 0.29,
             },
+            baseline: CellBaseline {
+                windows: 28,
+                zero_windows: 0,
+                mean_coverage: 62.0,
+                std_coverage: 9.0,
+                state_basis: StateBasis::Statistical,
+                z_saturated: false,
+            },
+            degenerate_components: Vec::new(),
             top_keywords: vec![0],
             state: HotState::Cooling,
             trend: Trend::Down,
@@ -167,6 +200,23 @@ fn sample_heatfield() -> Result<HeatField, Box<dyn std::error::Error>> {
         algo_version: AlgoVersion::current().to_string(),
         window,
         generated_at: at_utc(11),
+        provenance: Provenance {
+            input_documents: 401,
+            publishers: 96,
+            unanchored_documents: 12,
+            deduplicated_documents: 7,
+            gdelt_batches_observed: 92,
+            gdelt_batches_expected: Some(96),
+            normalization: Normalization::MinMax,
+            time_quality: TimeQualityDistribution {
+                precisely_published: 300,
+                day_only: 80,
+                batch_only: 21,
+            },
+            baseline_windows: 28,
+            min_history_windows: 14,
+            sustained_windows_reachable: true,
+        },
         cells,
         keywords,
     };

@@ -12,7 +12,7 @@ use pinfall_types::{HeatCell, HeatConfig, HeatField, HotState, PlaceId, Trend};
 pub enum Component {
     /// 报道数。
     Coverage,
-    /// 独立来源数（按域名去重）。
+    /// 独立来源数（按 `PublisherId` 去重）。
     Sources,
     /// 相对基线的增速。
     Velocity,
@@ -193,6 +193,7 @@ impl fmt::Display for HeatExplanation {
 pub const fn state_label(state: HotState) -> &'static str {
     match state {
         HotState::Unknown => "基线不足",
+        HotState::New => "首次出现",
         HotState::Erupting => "爆发",
         HotState::Sustained => "持续",
         HotState::Heating => "升温",

@@ -7,7 +7,7 @@ use chrono::{Duration, TimeZone, Utc};
 use pinfall_types::{
     AnchorMethod, AnchoredDocument, Baseline, CityId, DocId, Granularity, HeatConfig, HeatInput,
     KeywordSet, KeywordSummary, Lang, NormalizedDocument, PlaceBaseline, PlaceId, PlaceMention,
-    SourceId, Window,
+    ProvenanceInput, SourceId, Window,
 };
 
 /// 内嵌默认配置；契约保证 `assets/heat.config.v1.json` 合法。
@@ -140,7 +140,7 @@ fn keyword_set(window: &Window, keywords: Vec<KeywordSummary>) -> KeywordSet {
 fn baseline(entries: Vec<(PlaceId, PlaceBaseline)>) -> Baseline {
     let previous_ranking = entries.iter().map(|(place, _)| place.clone()).collect();
     Baseline {
-        baseline_days: 28,
+        requested_windows: 28,
         window_samples: 28,
         previous_ranking,
         per_place: entries,
@@ -154,6 +154,7 @@ fn flat_baseline(place: PlaceId, mean: f32, std: f32) -> (PlaceId, PlaceBaseline
             mean_coverage: mean,
             std_coverage: std,
             samples: 28,
+            zero_windows: 0,
         },
     )
 }
@@ -204,6 +205,7 @@ pub fn erupting() -> HeatInput {
             flat_baseline(osaka.place(), 5.0, 2.0),
             flat_baseline(kyoto.place(), 5.0, 2.0),
         ]),
+        provenance: ProvenanceInput::default(),
     }
 }
 
@@ -261,6 +263,7 @@ pub fn steady() -> HeatInput {
             flat_baseline(paris.place(), 10.0, 2.0),
             flat_baseline(madrid.place(), 10.0, 2.0),
         ]),
+        provenance: ProvenanceInput::default(),
     }
 }
 
@@ -329,5 +332,6 @@ pub fn migration() -> HeatInput {
         docs,
         keywords,
         baseline,
+        provenance: ProvenanceInput::default(),
     }
 }

@@ -2,15 +2,15 @@
 //!
 //! # 输入与输出
 //!
-//! 输入是 [`HeatInput`]（窗口、已锚定文档、同窗口关键词、28 天基线），输出是契约层
-//! 定义的 [`HeatField`]。引擎是纯计算：不触达文件系统、网络或 UI，`generated_at`
-//! 固定取窗口右边界，`algo_version` 取当前三层版本组合。
+//! 输入是 [`HeatInput`]（窗口、已锚定文档、同窗口关键词、同粒度基线），输出是契约层
+//! 定义的 [`HeatField`]（schema v3）。引擎是纯计算：不触达文件系统、网络或 UI，
+//! `generated_at` 固定取窗口右边界，`algo_version` 取当前四层版本组合。
 //!
 //! # 五项分项
 //!
 //! - `coverage`：报道数，窗口内 min-max 归一化；
 //! - `sources`：独立发布者数（`PublisherId` 去重，legacy 文档回退 URL host）的窗口内 min-max；
-//! - `velocity`：相对 28 天同粒度基线的 z-score，用配置中的
+//! - `velocity`：相对同粒度基线的 z-score，用配置中的
 //!   `[fade_z, erupt_z]` 映射到 `[0,1]`；
 //! - `recency`：半衰期为窗口长度 × `half_life_ratio` 的指数衰减均值；
 //! - `concentration`：地点内 Top1 关键词词频占比；无关键词时退化为发布者集中度。
@@ -20,9 +20,10 @@
 //!
 //! # 融合与状态
 //!
-//! `score = Σ weight_i × component_i`，再在窗口内做第二次 min-max 得到 `heat`。
-//! 状态机规则见 `state.rs` 模块文档；`Migrated` 通过当前窗口 top-k 与输入携带的
-//! 真实上一窗口排名对比判定，不再用整段基线均值近似。
+//! `score = Σ weight_i × component_i`，再按配置的归一化类型（`minmax`/`rank`/`log`）
+//! 得到 `heat`；`raw_score` 按 `doc_count` 落地，跨窗口可比。状态机规则见 `state.rs`
+//! 模块文档；`Migrated` 通过当前窗口 top-k 与输入携带的真实上一窗口排名对比判定，
+//! 不再用整段基线均值近似。证据不足由 `HeatCell.baseline.state_basis` 显式表达。
 //!
 //! # 确定性
 //!

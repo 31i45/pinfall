@@ -1,4 +1,4 @@
-//! 热度计算核心：分项统计 → 归一化 → 加权融合 → 窗口 min-max → 状态判定。
+//! 热度计算核心：分项统计 → 归一化 → 加权融合 → 窗口归一化 → 状态判定。
 //!
 //! 全部计算是纯函数：不读取文件、不访问网络、不依赖系统时钟；`generated_at` 取窗口
 //! 右边界，保证「同一输入重复运行字节一致」。
@@ -7,21 +7,26 @@
 //!
 //! | 分项 | 原始量 | 归一化 |
 //! |---|---|---|
-//! | `coverage` | 地点内报道数 | 窗口内 min-max |
-//! | `sources` | 独立发布者数 | 窗口内 min-max |
-//! | `velocity` | 相对 28 天基线的 z-score | 用 `[fade_z, erupt_z]` 线性映射到 `[0,1]` |
+//! | `coverage` | 地点内报道数 | 窗口内归一化（配置的 `normalization.kind`） |
+//! | `sources` | 独立发布者数 | 窗口内归一化（同一类型） |
+//! | `velocity` | 相对同粒度基线的 z-score | 用 `[fade_z, erupt_z]` 线性映射到 `[0,1]` |
 //! | `recency` | 报道时刻的半衰期衰减均值 | 天然位于 `[0,1]` |
 //! | `concentration` | Top1 关键词词频占比（无关键词时用来源集中度） | 天然位于 `[0,1]` |
 //!
-//! 融合分 `score = Σ weight_i × component_i`，再在窗口内做第二次 min-max 得到 `heat`。
-//! 退化情形（只有一个地点或所有地点同分）约定为 `1.0`：集合内全部并列最高。
+//! 融合分 `score = Σ weight_i × component_i`，再按同一归一化类型得到 `heat`。
+//! `heat` 是窗口内展示量，不跨窗口比较；`raw_score` 是按 `doc_count` 落地的绝对强度，
+//! 不参与任何窗口内归一化，因此可以跨窗口比较。
+//!
+//! 退化情形（只有一个地点或全部地点同分）在 `minmax` 下约定为 `1.0`（集合内全部并列
+//! 最高），并被记入 `degenerate_components`，读取方不必猜测哪些分项没有分辨力。
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use pinfall_types::{
-    AlgoVersion, Baseline, Breakdown, Error, HeatCell, HeatConfig, HeatEngine, HeatField,
-    HeatInput, HotState, PlaceBaseline, PlaceId, PublisherId, Result, SCHEMA_VERSION,
-    StateThresholds, Trend, Window, quantize, sort_cells,
+    AlgoVersion, Baseline, Breakdown, CellBaseline, ComponentKey, Error, HeatCell, HeatConfig,
+    HeatEngine, HeatField, HeatInput, HotState, Normalization, PlaceBaseline, PlaceId, Provenance,
+    ProvenanceInput, PublisherId, Result, SCHEMA_VERSION, StateBasis, StateThresholds,
+    TimeQualityDistribution, TimeQuality, Trend, Window, quantize, sort_cells,
 };
 
 use crate::state;
@@ -46,23 +51,21 @@ pub fn compute(input: &HeatInput, config: &HeatConfig) -> Result<HeatField> {
     config.validate()?;
 
     let window = input.window.clone();
+    let kind = config.normalization.kind;
+    let min_history = config.min_history_windows_for(window.granularity);
     let half_life_seconds =
         window.duration().num_seconds() as f64 * f64::from(config.half_life_ratio);
 
     let places = accumulate(input, &window, half_life_seconds)?;
-    let rows = finalize_rows(&input.baseline, places, &config.state);
+    let rows = finalize_rows(&input.baseline, places, &config.state, min_history);
 
-    let coverage_norm = min_max(
-        &rows
-            .iter()
-            .map(|row| f64::from(row.coverage))
-            .collect::<Vec<_>>(),
+    let coverage_norm = normalize(
+        &rows.iter().map(|row| f64::from(row.coverage)).collect::<Vec<_>>(),
+        kind,
     );
-    let sources_norm = min_max(
-        &rows
-            .iter()
-            .map(|row| f64::from(row.sources))
-            .collect::<Vec<_>>(),
+    let sources_norm = normalize(
+        &rows.iter().map(|row| f64::from(row.sources)).collect::<Vec<_>>(),
+        kind,
     );
 
     let weights = &config.weights;
@@ -91,6 +94,8 @@ pub fn compute(input: &HeatInput, config: &HeatConfig) -> Result<HeatField> {
             lat: quantize(row.lat),
             lon: quantize(row.lon),
             heat: 0.0,
+            // 绝对强度只按报道数落地：不引入未文档化的权重或窗口 min-max。
+            raw_score: quantize(row.coverage as f32),
             breakdown: Breakdown {
                 coverage,
                 sources,
@@ -102,6 +107,8 @@ pub fn compute(input: &HeatInput, config: &HeatConfig) -> Result<HeatField> {
                 velocity_z,
                 concentration_raw,
             },
+            baseline: row.baseline,
+            degenerate_components: Vec::new(),
             top_keywords: row.top_keywords,
             state: HotState::Unknown,
             trend: Trend::Flat,
@@ -110,9 +117,12 @@ pub fn compute(input: &HeatInput, config: &HeatConfig) -> Result<HeatField> {
         });
     }
 
-    let heat = min_max(&scores);
-    for (cell, value) in cells.iter_mut().zip(heat) {
+    for (cell, value) in cells.iter_mut().zip(normalize(&scores, kind)) {
         cell.heat = quantize(clamp01(value));
+    }
+    let degenerate = degenerate_components(&cells);
+    for cell in &mut cells {
+        cell.degenerate_components = degenerate.clone();
     }
     sort_cells(&mut cells);
 
@@ -134,11 +144,10 @@ pub fn compute(input: &HeatInput, config: &HeatConfig) -> Result<HeatField> {
             .collect()
     };
     for cell in &mut cells {
-        let baseline = input.baseline.stat(&cell.place);
         let z = cell.breakdown.velocity_z;
         cell.state = state::classify(
             z,
-            baseline.as_ref(),
+            &cell.baseline,
             current_top.contains(&cell.place),
             previous_top.contains(&cell.place),
             &config.state,
@@ -149,13 +158,56 @@ pub fn compute(input: &HeatInput, config: &HeatConfig) -> Result<HeatField> {
     let field = HeatField {
         schema: SCHEMA_VERSION,
         algo_version: AlgoVersion::current().to_string(),
-        window,
+        window: window.clone(),
         generated_at: input.window.end_utc.to_owned(),
+        provenance: provenance(input, kind, min_history, config),
         cells,
         keywords: input.keywords.keywords.clone(),
     };
     field.validate()?;
     Ok(field)
+}
+
+/// 由输入文档与流水线计数组装 `provenance`；能在引擎内推导的计数不信任外部传入。
+fn provenance(
+    input: &HeatInput,
+    kind: Normalization,
+    min_history: u32,
+    config: &HeatConfig,
+) -> Provenance {
+    let mut publishers: BTreeSet<PublisherId> = BTreeSet::new();
+    let mut quality = TimeQualityDistribution::default();
+    for doc in &input.docs {
+        if let Some(publisher) = doc.doc.publisher_id() {
+            publishers.insert(publisher);
+        }
+        match doc.doc.time_quality {
+            TimeQuality::PreciselyPublished => quality.precisely_published += 1,
+            TimeQuality::DayOnly => quality.day_only += 1,
+            TimeQuality::BatchOnly => quality.batch_only += 1,
+        }
+    }
+    let ProvenanceInput {
+        unanchored_documents,
+        deduplicated_documents,
+        gdelt_batches_observed,
+        gdelt_batches_expected,
+    } = input.provenance;
+    Provenance {
+        input_documents: u32::try_from(input.docs.len()).unwrap_or(u32::MAX),
+        publishers: u32::try_from(publishers.len()).unwrap_or(u32::MAX),
+        unanchored_documents,
+        deduplicated_documents,
+        gdelt_batches_observed,
+        gdelt_batches_expected,
+        normalization: kind,
+        time_quality: quality,
+        baseline_windows: input.baseline.window_samples,
+        min_history_windows: min_history,
+        // `Sustained` 需要足够多的历史窗口；达不到时必须在结构里写明不可达。
+        sustained_windows_reachable: input.baseline.window_samples
+            >= config.state.sustained_windows,
+    }
 }
 
 /// 单个地点的累加器；发布者已由规范化阶段确定，避免在统计期重复解析 URL。
@@ -262,12 +314,14 @@ struct RawRow {
     recency: f32,
     concentration_raw: f32,
     top_keywords: Vec<u32>,
+    baseline: CellBaseline,
 }
 
 fn finalize_rows(
     baseline: &Baseline,
     places: BTreeMap<PlaceId, PlaceAcc>,
     thresholds: &StateThresholds,
+    min_history: u32,
 ) -> Vec<RawRow> {
     places
         .into_iter()
@@ -287,8 +341,10 @@ fn finalize_rows(
                 (top_source_run as f64 / f64::from(acc.doc_count)) as f32
             };
             let stats = baseline.stat(&place);
+            let (velocity_z, evidence) = baseline_evidence(stats.as_ref(), acc.doc_count, thresholds, min_history);
             RawRow {
-                velocity_z: baseline_z(stats.as_ref(), acc.doc_count, thresholds),
+                velocity_z,
+                baseline: evidence,
                 place,
                 name_en: acc.name_en,
                 name_zh: acc.name_zh,
@@ -304,30 +360,68 @@ fn finalize_rows(
         .collect()
 }
 
-/// z-score：`(coverage - mean) / std`。零方差且数值改变时饱和到配置的状态阈值，
-/// 不再把稳定历史后的真实突增或消退误报成 `Flat`。
-fn baseline_z(
+/// z-score 与证据等级。
+///
+/// `(coverage - mean) / std`；零方差且数值改变时饱和到配置的状态阈值，不再把稳定
+/// 历史后的真实突增或消退误报成 `Flat`。饱和必须被记为 `z_saturated`，并且只在
+/// 历史窗口数达到 `min_history` 时才允许支撑 `Erupting`/`Fading`。
+fn baseline_evidence(
     baseline: Option<&PlaceBaseline>,
     coverage: u32,
     thresholds: &StateThresholds,
-) -> f32 {
+    min_history: u32,
+) -> (f32, CellBaseline) {
     let Some(stats) = baseline else {
-        return 0.0;
+        return (0.0, CellBaseline::empty());
     };
-    if stats.samples == 0 || stats.std_coverage < 0.0 || !stats.std_coverage.is_finite() {
-        return 0.0;
+    if stats.samples == 0 {
+        return (0.0, CellBaseline::empty());
     }
+    let windows = stats.samples;
+    let zero_windows = stats.zero_windows.min(windows);
+    let history_windows = windows.saturating_sub(zero_windows);
+    let mean = round4_nonneg(stats.mean_coverage);
+    let std = round4_nonneg(stats.std_coverage);
+    let basis = if history_windows == 0 {
+        StateBasis::NoHistory
+    } else if windows < min_history {
+        StateBasis::ThinHistory
+    } else if std == 0.0 {
+        StateBasis::EventOnly
+    } else {
+        StateBasis::Statistical
+    };
     let delta = f64::from(coverage) - f64::from(stats.mean_coverage);
-    if stats.std_coverage == 0.0 {
+    let (velocity_z, z_saturated) = if std == 0.0 {
         if delta > 0.0 {
-            return thresholds.erupt_z;
+            (thresholds.erupt_z, true)
+        } else if delta < 0.0 {
+            (thresholds.fade_z, true)
+        } else {
+            (0.0, false)
         }
-        if delta < 0.0 {
-            return thresholds.fade_z;
-        }
-        return 0.0;
+    } else {
+        ((delta / f64::from(stats.std_coverage)) as f32, false)
+    };
+    (
+        velocity_z,
+        CellBaseline {
+            windows,
+            zero_windows,
+            mean_coverage: mean,
+            std_coverage: std,
+            state_basis: basis,
+            z_saturated,
+        },
+    )
+}
+
+fn round4_nonneg(value: f32) -> f32 {
+    if value.is_finite() && value > 0.0 {
+        pinfall_types::round4(value)
+    } else {
+        0.0
     }
-    (delta / f64::from(stats.std_coverage)) as f32
 }
 
 /// 将 z-score 线性映射到 `[0,1]`：`fade_z → 0`、`erupt_z → 1`，中心不再强设为 0.5。
@@ -335,6 +429,17 @@ fn velocity_norm(z: f32, thresholds: &StateThresholds) -> f32 {
     let span = f64::from(thresholds.erupt_z) - f64::from(thresholds.fade_z);
     let normalized = (f64::from(z) - f64::from(thresholds.fade_z)) / span;
     normalized as f32
+}
+
+/// 窗口内归一化：`minmax` | `rank` | `log`。
+///
+/// 所有值相等（含单元素）时统一取 `1.0`，并由 `degenerate_components` 标注。
+fn normalize(values: &[f64], kind: Normalization) -> Vec<f32> {
+    match kind {
+        Normalization::MinMax => min_max(values),
+        Normalization::Rank => rank(values),
+        Normalization::Log => min_max(&values.iter().map(|value| (1.0 + value).ln()).collect::<Vec<_>>()),
+    }
 }
 
 /// 窗口内 min-max；所有值相等（含单元素）时全部取 1.0。
@@ -355,8 +460,72 @@ fn min_max(values: &[f64]) -> Vec<f32> {
         .collect()
 }
 
+/// 窗口内平均秩归一化：并列取平均秩，结果位于 `[0,1]`。
+fn rank(values: &[f64]) -> Vec<f32> {
+    let count = values.len();
+    if count <= 1 {
+        return vec![1.0; count];
+    }
+    let mut order: Vec<usize> = (0..count).collect();
+    // 值升序、同值按下标升序：完全确定，不依赖排序实现细节。
+    order.sort_by(|left, right| {
+        values[*left]
+            .partial_cmp(&values[*right])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| left.cmp(right))
+    });
+    let mut ranks = vec![0.0_f64; count];
+    let denominator = (count - 1) as f64;
+    let mut start = 0usize;
+    while start < count {
+        let mut end = start + 1;
+        while end < count && values[order[end]] == values[order[start]] {
+            end += 1;
+        }
+        let average = ((start + end - 1) as f64) / 2.0;
+        for slot in &order[start..end] {
+            ranks[*slot] = average / denominator;
+        }
+        start = end;
+    }
+    ranks.into_iter().map(|value| value as f32).collect()
+}
+
 fn clamp01(value: f32) -> f32 {
     value.clamp(0.0, 1.0)
+}
+
+/// 窗口内全同的分项；没有分辨力的分项必须被显式标注。
+fn degenerate_components(cells: &[HeatCell]) -> Vec<ComponentKey> {
+    let Some(first) = cells.first() else {
+        return Vec::new();
+    };
+    [
+        ComponentKey::Coverage,
+        ComponentKey::Sources,
+        ComponentKey::Velocity,
+        ComponentKey::Recency,
+        ComponentKey::Concentration,
+    ]
+    .into_iter()
+    .filter(|key| {
+        let reference = component_value(first, *key);
+        cells
+            .iter()
+            .skip(1)
+            .all(|cell| component_value(cell, *key) == reference)
+    })
+    .collect()
+}
+
+fn component_value(cell: &HeatCell, key: ComponentKey) -> f32 {
+    match key {
+        ComponentKey::Coverage => cell.breakdown.coverage,
+        ComponentKey::Sources => cell.breakdown.sources,
+        ComponentKey::Velocity => cell.breakdown.velocity,
+        ComponentKey::Recency => cell.breakdown.recency,
+        ComponentKey::Concentration => cell.breakdown.concentration,
+    }
 }
 
 /// 已排序发布者列表中的去重数与最大同发布者连续段长度。
@@ -399,6 +568,17 @@ mod tests {
         assert_eq!(min_max(&[0.0, 5.0]), vec![0.0, 1.0]);
     }
 
+    #[test]
+    fn rank_and_log_are_bounded_and_deterministic() {
+        let values = [1.0, 3.0, 3.0, 10.0];
+        assert_eq!(rank(&values), vec![0.0, 0.5, 0.5, 1.0]);
+        assert_eq!(rank(&[2.0]), vec![1.0]);
+        let log = normalize(&values, Normalization::Log);
+        assert_eq!(log.first().copied(), Some(0.0));
+        assert_eq!(log.last().copied(), Some(1.0));
+        assert_eq!(normalize(&values, Normalization::Log), log);
+    }
+
     fn doc(url: &str, publisher: Option<&str>, place: PlaceId) -> pinfall_types::AnchoredDocument {
         let normalized = pinfall_types::NormalizedDocument {
             id: pinfall_types::DocId::from_url(url),
@@ -408,7 +588,7 @@ mod tests {
             title: format!("{url} report"),
             summary: None,
             published_at: None,
-            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
+            time_quality: TimeQuality::PreciselyPublished,
             fetched_at: chrono::Utc::now(),
             lang: pinfall_types::Lang::En,
             geo_hints: Vec::new(),
@@ -428,34 +608,48 @@ mod tests {
         }
     }
 
-    #[test]
-    fn independent_sources_count_publishers_not_hosts() {
-        let config = HeatConfig::load_embedded().expect("内嵌配置合法");
+    fn place() -> PlaceId {
+        PlaceId::Country(pinfall_types::CountryCode::new("JP").expect("合法"))
+    }
+
+    fn day_window() -> Window {
         let end = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 12, 11, 0, 0, 0)
             .single()
             .expect("固定时刻");
-        let window = Window::ending_at(end, pinfall_types::Granularity::Day).expect("合法窗口");
-        let place = PlaceId::Country(pinfall_types::CountryCode::new("JP").expect("合法"));
-        let input = HeatInput {
+        Window::ending_at(end, pinfall_types::Granularity::Day).expect("合法窗口")
+    }
+
+    fn input_with(docs: Vec<pinfall_types::AnchoredDocument>, baseline: Baseline) -> HeatInput {
+        let window = day_window();
+        HeatInput {
             window: window.clone(),
-            // 同一发布者的两个域名只算一个独立来源。
-            docs: vec![
+            docs,
+            keywords: pinfall_types::KeywordSet::empty(window),
+            baseline,
+            provenance: ProvenanceInput::default(),
+        }
+    }
+
+    #[test]
+    fn independent_sources_count_publishers_not_hosts() {
+        let config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        let input = input_with(
+            vec![
                 doc(
                     "https://news.example.com/a",
                     Some("example.com"),
-                    place.clone(),
+                    place(),
                 ),
                 doc(
                     "https://www.example.com/b",
                     Some("example.com"),
-                    place.clone(),
+                    place(),
                 ),
             ],
-            keywords: pinfall_types::KeywordSet::empty(window),
-            baseline: Baseline::default(),
-        };
+            Baseline::default(),
+        );
         let field = compute(&input, &config).expect("计算成功");
-        let cell = field.cell(&place).expect("地点存在");
+        let cell = field.cell(&place()).expect("地点存在");
         assert_eq!(cell.breakdown.sources_raw, 1);
         assert_eq!(cell.independent_sources, 1);
     }
@@ -463,41 +657,109 @@ mod tests {
     #[test]
     fn missing_publisher_falls_back_to_host_for_independent_sources() {
         let config = HeatConfig::load_embedded().expect("内嵌配置合法");
-        let end = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 12, 11, 0, 0, 0)
-            .single()
-            .expect("固定时刻");
-        let window = Window::ending_at(end, pinfall_types::Granularity::Day).expect("合法窗口");
-        let place = PlaceId::Country(pinfall_types::CountryCode::new("JP").expect("合法"));
-        let input = HeatInput {
-            window: window.clone(),
-            docs: vec![
-                doc("https://www.fallback.example/a", None, place.clone()),
-                doc("https://fallback.example/b", None, place.clone()),
+        let input = input_with(
+            vec![
+                doc("https://www.fallback.example/a", None, place()),
+                doc("https://fallback.example/b", None, place()),
             ],
-            keywords: pinfall_types::KeywordSet::empty(window),
-            baseline: Baseline::default(),
-        };
+            Baseline::default(),
+        );
         let field = compute(&input, &config).expect("计算成功");
-        assert_eq!(field.cell(&place).expect("地点存在").independent_sources, 1);
+        assert_eq!(field.cell(&place()).expect("地点存在").independent_sources, 1);
     }
 
     #[test]
-    fn baseline_z_handles_missing_and_zero_std() {
+    fn baseline_evidence_handles_missing_and_zero_std() {
         let thresholds = HeatConfig::load_embedded().expect("内嵌配置合法").state;
-        assert_eq!(baseline_z(None, 5, &thresholds), 0.0);
+        let (z, evidence) = baseline_evidence(None, 5, &thresholds, 14);
+        assert_eq!(z, 0.0);
+        assert_eq!(evidence.state_basis, StateBasis::NoBaseline);
+
         let flat = PlaceBaseline {
             mean_coverage: 10.0,
             std_coverage: 0.0,
             samples: 28,
+            zero_windows: 0,
         };
-        assert_eq!(baseline_z(Some(&flat), 50, &thresholds), thresholds.erupt_z);
-        assert_eq!(baseline_z(Some(&flat), 0, &thresholds), thresholds.fade_z);
-        assert_eq!(baseline_z(Some(&flat), 10, &thresholds), 0.0);
+        let (z, evidence) = baseline_evidence(Some(&flat), 50, &thresholds, 14);
+        assert_eq!(z, thresholds.erupt_z);
+        assert!(evidence.z_saturated);
+        assert_eq!(evidence.state_basis, StateBasis::EventOnly);
+        assert_eq!(baseline_evidence(Some(&flat), 0, &thresholds, 14).0, thresholds.fade_z);
+        let (z, evidence) = baseline_evidence(Some(&flat), 10, &thresholds, 14);
+        assert_eq!(z, 0.0);
+        assert!(!evidence.z_saturated);
+
         let stats = PlaceBaseline {
             mean_coverage: 10.0,
             std_coverage: 2.0,
             samples: 28,
+            zero_windows: 0,
         };
-        assert_eq!(baseline_z(Some(&stats), 14, &thresholds), 2.0);
+        let (z, evidence) = baseline_evidence(Some(&stats), 14, &thresholds, 14);
+        assert_eq!(z, 2.0);
+        assert_eq!(evidence.state_basis, StateBasis::Statistical);
+        assert!(!evidence.z_saturated);
+    }
+
+    #[test]
+    fn thin_history_is_not_statistical() {
+        let thresholds = HeatConfig::load_embedded().expect("内嵌配置合法").state;
+        let stats = PlaceBaseline {
+            mean_coverage: 10.0,
+            std_coverage: 2.0,
+            samples: 3,
+            zero_windows: 0,
+        };
+        let (_, evidence) = baseline_evidence(Some(&stats), 40, &thresholds, 14);
+        assert_eq!(evidence.state_basis, StateBasis::ThinHistory);
+    }
+
+    #[test]
+    fn raw_score_tracks_doc_count_and_heat_stays_in_window() {
+        let config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        let input = input_with(
+            vec![
+                doc("https://a.example/1", Some("a.example"), place()),
+                doc("https://b.example/1", Some("b.example"), place()),
+            ],
+            Baseline::default(),
+        );
+        let field = compute(&input, &config).expect("计算成功");
+        let cell = field.cell(&place()).expect("地点存在");
+        assert_eq!(cell.raw_score, 2.0);
+        assert_eq!(cell.heat, 1.0);
+        assert!(cell
+            .degenerate_components
+            .contains(&ComponentKey::Coverage));
+    }
+
+    #[test]
+    fn provenance_reports_quality_publishers_and_evidence() {
+        let config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        let mut input = input_with(
+            vec![doc("https://a.example/1", Some("a.example"), place())],
+            Baseline::default(),
+        );
+        input.docs[0].doc.time_quality = TimeQuality::BatchOnly;
+        input.provenance = ProvenanceInput {
+            unanchored_documents: 0,
+            deduplicated_documents: 3,
+            gdelt_batches_observed: 90,
+            gdelt_batches_expected: Some(96),
+        };
+        let field = compute(&input, &config).expect("计算成功");
+        let provenance = &field.provenance;
+        assert_eq!(provenance.input_documents, 1);
+        assert_eq!(provenance.publishers, 1);
+        assert_eq!(provenance.deduplicated_documents, 3);
+        assert_eq!(provenance.time_quality.batch_only, 1);
+        assert_eq!(provenance.normalization, Normalization::MinMax);
+        assert_eq!(provenance.baseline_windows, 0);
+        assert_eq!(
+            provenance.min_history_windows,
+            config.min_history_windows_for(pinfall_types::Granularity::Day)
+        );
+        assert!(!provenance.sustained_windows_reachable);
     }
 }
