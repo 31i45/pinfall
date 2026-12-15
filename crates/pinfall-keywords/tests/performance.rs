@@ -52,6 +52,7 @@ fn document(index: usize, title: &str) -> AnchoredDocument {
         doc: NormalizedDocument {
             id: DocId::from_url(&canonical_url),
             source: SourceId::new("perf.feed").expect("合法来源"),
+            publisher: None,
             canonical_url,
             title: title.to_owned(),
             summary: None,
@@ -60,6 +61,7 @@ fn document(index: usize, title: &str) -> AnchoredDocument {
                     .single()
                     .expect("固定时刻合法"),
             ),
+            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
             fetched_at: Utc::now(),
             lang: Lang::Unknown,
             geo_hints: Vec::new(),

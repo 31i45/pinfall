@@ -8,7 +8,7 @@
 //! | 分项 | 原始量 | 归一化 |
 //! |---|---|---|
 //! | `coverage` | 地点内报道数 | 窗口内 min-max |
-//! | `sources` | 独立域名数 | 窗口内 min-max |
+//! | `sources` | 独立发布者数 | 窗口内 min-max |
 //! | `velocity` | 相对 28 天基线的 z-score | 用 `[fade_z, erupt_z]` 线性映射到 `[0,1]` |
 //! | `recency` | 报道时刻的半衰期衰减均值 | 天然位于 `[0,1]` |
 //! | `concentration` | Top1 关键词词频占比（无关键词时用来源集中度） | 天然位于 `[0,1]` |
@@ -20,8 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pinfall_types::{
     AlgoVersion, Baseline, Breakdown, Error, HeatCell, HeatConfig, HeatEngine, HeatField,
-    HeatInput, HotState, PlaceBaseline, PlaceId, Result, SCHEMA_VERSION, StateThresholds, Trend,
-    Window, quantize, sort_cells,
+    HeatInput, HotState, PlaceBaseline, PlaceId, PublisherId, Result, SCHEMA_VERSION,
+    StateThresholds, Trend, Window, quantize, sort_cells,
 };
 
 use crate::state;
@@ -158,8 +158,8 @@ pub fn compute(input: &HeatInput, config: &HeatConfig) -> Result<HeatField> {
     Ok(field)
 }
 
-/// 单个地点的累加器；域名借用输入 URL，避免额外分配。
-struct PlaceAcc<'a> {
+/// 单个地点的累加器；发布者已由规范化阶段确定，避免在统计期重复解析 URL。
+struct PlaceAcc {
     name_en: String,
     name_zh: String,
     lat: f32,
@@ -167,24 +167,24 @@ struct PlaceAcc<'a> {
     doc_count: u32,
     recency_sum: f64,
     recency_docs: u32,
-    hosts: Vec<&'a str>,
+    publishers: Vec<PublisherId>,
     keyword_tf_sum: u64,
     keyword_tf_max: u64,
     top_keywords: Vec<u32>,
 }
 
-/// 按地点聚合报道数、独立域名、时间衰减与关键词。
-fn accumulate<'a>(
-    input: &'a HeatInput,
+/// 按地点聚合报道数、独立发布者、时间衰减与关键词。
+fn accumulate(
+    input: &HeatInput,
     window: &Window,
     half_life_seconds: f64,
-) -> Result<BTreeMap<PlaceId, PlaceAcc<'a>>> {
-    let mut places: BTreeMap<PlaceId, PlaceAcc<'a>> = BTreeMap::new();
+) -> Result<BTreeMap<PlaceId, PlaceAcc>> {
+    let mut places: BTreeMap<PlaceId, PlaceAcc> = BTreeMap::new();
 
     for doc in &input.docs {
-        let host = host_of(&doc.doc.canonical_url).ok_or_else(|| {
+        let publisher = doc.doc.publisher_id().ok_or_else(|| {
             Error::InvalidConfig(format!(
-                "文档 {} 的 URL 缺少主机名：{}",
+                "文档 {} 无法确定发布者：{}",
                 doc.doc.id, doc.doc.canonical_url
             ))
         })?;
@@ -214,13 +214,13 @@ fn accumulate<'a>(
                     doc_count: 0,
                     recency_sum: 0.0,
                     recency_docs: 0,
-                    hosts: Vec::new(),
+                    publishers: Vec::new(),
                     keyword_tf_sum: 0,
                     keyword_tf_max: 0,
                     top_keywords: Vec::new(),
                 });
             acc.doc_count += 1;
-            acc.hosts.push(host);
+            acc.publishers.push(publisher.clone());
             if let Some(published_at) = doc.doc.published_at {
                 let age_seconds = (window.end_utc - published_at).num_seconds().max(0) as f64;
                 acc.recency_sum += 0.5_f64.powf(age_seconds / half_life_seconds);
@@ -266,21 +266,21 @@ struct RawRow {
 
 fn finalize_rows(
     baseline: &Baseline,
-    places: BTreeMap<PlaceId, PlaceAcc<'_>>,
+    places: BTreeMap<PlaceId, PlaceAcc>,
     thresholds: &StateThresholds,
 ) -> Vec<RawRow> {
     places
         .into_iter()
         .map(|(place, mut acc)| {
-            acc.hosts.sort_unstable();
-            let (unique_sources, top_source_run) = unique_and_top_run(&acc.hosts);
+            acc.publishers.sort_unstable();
+            let (unique_sources, top_source_run) = unique_and_top_run(&acc.publishers);
             let sources = u16::try_from(unique_sources).unwrap_or(u16::MAX);
             let recency = if acc.recency_docs == 0 {
                 0.0
             } else {
                 (acc.recency_sum / f64::from(acc.recency_docs)) as f32
             };
-            // 关键词可用时用 Top1 词频占比；否则退化为来源集中度。
+            // 关键词可用时用 Top1 词频占比；否则退化为发布者集中度。
             let concentration_raw = if acc.keyword_tf_sum > 0 {
                 (acc.keyword_tf_max as f64 / acc.keyword_tf_sum as f64) as f32
             } else {
@@ -359,74 +359,23 @@ fn clamp01(value: f32) -> f32 {
     value.clamp(0.0, 1.0)
 }
 
-/// 已排序域名列表中的去重数与最大同域连续段长度。
-fn unique_and_top_run(hosts: &[&str]) -> (usize, usize) {
+/// 已排序发布者列表中的去重数与最大同发布者连续段长度。
+fn unique_and_top_run(publishers: &[PublisherId]) -> (usize, usize) {
     let mut unique = 0usize;
     let mut best = 0usize;
     let mut run = 0usize;
-    let mut previous: Option<&str> = None;
-    for host in hosts {
-        if previous == Some(*host) {
+    let mut previous: Option<&PublisherId> = None;
+    for publisher in publishers {
+        if previous == Some(publisher) {
             run += 1;
         } else {
             unique += 1;
             run = 1;
-            previous = Some(*host);
+            previous = Some(publisher);
         }
         best = best.max(run);
     }
     (unique, best)
-}
-
-/// 从规范化 URL 提取用于去重的主机名（已由采集层统一小写）。
-///
-/// 用字节扫描而非模式匹配：10 万文档量级下，字符模式的匹配开销不可忽略。
-fn host_of(url: &str) -> Option<&str> {
-    let bytes = url.as_bytes();
-    let mut scheme_end = 0;
-    while scheme_end + 2 < bytes.len()
-        && !(bytes[scheme_end] == b':'
-            && bytes[scheme_end + 1] == b'/'
-            && bytes[scheme_end + 2] == b'/')
-    {
-        scheme_end += 1;
-    }
-    if scheme_end + 2 >= bytes.len() {
-        return None;
-    }
-
-    let authority_start = scheme_end + 3;
-    let mut authority_end = authority_start;
-    while authority_end < bytes.len() && !matches!(bytes[authority_end], b'/' | b'?' | b'#') {
-        authority_end += 1;
-    }
-    let authority = &url[authority_start..authority_end];
-
-    let authority_bytes = authority.as_bytes();
-    let mut host_start = 0;
-    for index in (0..authority_bytes.len()).rev() {
-        if authority_bytes[index] == b'@' {
-            host_start = index + 1;
-            break;
-        }
-    }
-    let authority = &authority[host_start..];
-
-    let host = if let Some(inner) = authority.strip_prefix('[') {
-        &inner[..inner.find(']')?]
-    } else {
-        match authority.find(':') {
-            Some(port) => &authority[..port],
-            None => authority,
-        }
-    };
-
-    let mut host = host;
-    while let Some(stripped) = host.strip_suffix('.') {
-        host = stripped;
-    }
-    let host = host.strip_prefix("www.").unwrap_or(host);
-    (!host.is_empty()).then_some(host)
 }
 
 #[cfg(test)]
@@ -434,26 +383,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn host_extraction_dedupes_www_and_ports() {
-        assert_eq!(
-            host_of("https://www.Example.com:8080/a"),
-            Some("Example.com")
-        );
-        assert_eq!(
-            host_of("https://news.example.com/a"),
-            Some("news.example.com")
-        );
-        assert_eq!(host_of("https://[::1]:8080/a"), Some("::1"));
-        assert_eq!(host_of("https://example.com./a"), Some("example.com"));
-        assert_eq!(host_of("https://example.com"), Some("example.com"));
-        assert_eq!(host_of("mailto:user@example.com"), None);
-        assert_eq!(host_of("https:///a"), None);
-    }
-
-    #[test]
     fn unique_and_top_run_counts_runs() {
-        let hosts = ["a", "a", "b", "b", "b", "c"];
-        assert_eq!(unique_and_top_run(&hosts), (3, 3));
+        let publishers: Vec<PublisherId> = ["a.example", "a.example", "b.example", "c.example"]
+            .into_iter()
+            .map(|host| PublisherId::new(host).expect("合法域名"))
+            .collect();
+        assert_eq!(unique_and_top_run(&publishers), (3, 2));
         assert_eq!(unique_and_top_run(&[]), (0, 0));
     }
 
@@ -462,6 +397,88 @@ mod tests {
         assert_eq!(min_max(&[7.0]), vec![1.0]);
         assert_eq!(min_max(&[2.0, 2.0, 2.0]), vec![1.0, 1.0, 1.0]);
         assert_eq!(min_max(&[0.0, 5.0]), vec![0.0, 1.0]);
+    }
+
+    fn doc(url: &str, publisher: Option<&str>, place: PlaceId) -> pinfall_types::AnchoredDocument {
+        let normalized = pinfall_types::NormalizedDocument {
+            id: pinfall_types::DocId::from_url(url),
+            source: pinfall_types::SourceId::new("test.feed").expect("合法来源"),
+            publisher: publisher.map(|host| PublisherId::new(host).expect("合法域名")),
+            canonical_url: url.to_owned(),
+            title: format!("{url} report"),
+            summary: None,
+            published_at: None,
+            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
+            fetched_at: chrono::Utc::now(),
+            lang: pinfall_types::Lang::En,
+            geo_hints: Vec::new(),
+        };
+        pinfall_types::AnchoredDocument {
+            doc: normalized,
+            places: vec![pinfall_types::PlaceMention {
+                place,
+                name_en: "Tokyo".to_owned(),
+                name_zh: "东京".to_owned(),
+                lat: 35.6895,
+                lon: 139.6917,
+                confidence: 0.9,
+                method: pinfall_types::AnchorMethod::ExactAlias,
+                rolled_up: false,
+            }],
+        }
+    }
+
+    #[test]
+    fn independent_sources_count_publishers_not_hosts() {
+        let config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        let end = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 12, 11, 0, 0, 0)
+            .single()
+            .expect("固定时刻");
+        let window = Window::ending_at(end, pinfall_types::Granularity::Day).expect("合法窗口");
+        let place = PlaceId::Country(pinfall_types::CountryCode::new("JP").expect("合法"));
+        let input = HeatInput {
+            window: window.clone(),
+            // 同一发布者的两个域名只算一个独立来源。
+            docs: vec![
+                doc(
+                    "https://news.example.com/a",
+                    Some("example.com"),
+                    place.clone(),
+                ),
+                doc(
+                    "https://www.example.com/b",
+                    Some("example.com"),
+                    place.clone(),
+                ),
+            ],
+            keywords: pinfall_types::KeywordSet::empty(window),
+            baseline: Baseline::default(),
+        };
+        let field = compute(&input, &config).expect("计算成功");
+        let cell = field.cell(&place).expect("地点存在");
+        assert_eq!(cell.breakdown.sources_raw, 1);
+        assert_eq!(cell.independent_sources, 1);
+    }
+
+    #[test]
+    fn missing_publisher_falls_back_to_host_for_independent_sources() {
+        let config = HeatConfig::load_embedded().expect("内嵌配置合法");
+        let end = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 12, 11, 0, 0, 0)
+            .single()
+            .expect("固定时刻");
+        let window = Window::ending_at(end, pinfall_types::Granularity::Day).expect("合法窗口");
+        let place = PlaceId::Country(pinfall_types::CountryCode::new("JP").expect("合法"));
+        let input = HeatInput {
+            window: window.clone(),
+            docs: vec![
+                doc("https://www.fallback.example/a", None, place.clone()),
+                doc("https://fallback.example/b", None, place.clone()),
+            ],
+            keywords: pinfall_types::KeywordSet::empty(window),
+            baseline: Baseline::default(),
+        };
+        let field = compute(&input, &config).expect("计算成功");
+        assert_eq!(field.cell(&place).expect("地点存在").independent_sources, 1);
     }
 
     #[test]

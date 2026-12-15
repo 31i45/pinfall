@@ -1,6 +1,6 @@
 //! 时间窗口：内部一律 UTC，左闭右开；本地时区只在 UI 层出现。
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Datelike, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
@@ -38,6 +38,30 @@ impl Granularity {
             Self::Month => "month",
             Self::Custom => "custom",
         }
+    }
+
+    /// 把时刻向下对齐到该粒度的窗口边界（UTC）。
+    ///
+    /// `Day` 对齐到 UTC 零点，`Week` 对齐到周一零点，`Month` 对齐到 1970-01-01
+    /// 起的 28 天等长块；`Custom` 没有固定边界，返回 `None`。
+    pub fn floor(self, at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let seconds: i64 = match self {
+            Self::Day => 24 * 60 * 60,
+            Self::Week => 7 * 24 * 60 * 60,
+            Self::Month => 28 * 24 * 60 * 60,
+            Self::Custom => return None,
+        };
+        let aligned = match self {
+            Self::Day => at.timestamp().div_euclid(seconds) * seconds,
+            Self::Week => {
+                let midnight = at.timestamp().div_euclid(24 * 60 * 60) * 24 * 60 * 60;
+                let weekday = at.date_naive().weekday().num_days_from_monday() as i64;
+                midnight - weekday * 24 * 60 * 60
+            }
+            Self::Month => at.timestamp().div_euclid(seconds) * seconds,
+            Self::Custom => unreachable!("Custom 已在上面返回 None"),
+        };
+        DateTime::from_timestamp(aligned, 0)
     }
 }
 
@@ -140,5 +164,32 @@ mod tests {
     #[test]
     fn custom_granularity_requires_explicit_bounds() {
         assert!(Window::ending_at(at(24), Granularity::Custom).is_err());
+    }
+
+    #[test]
+    fn floor_aligns_to_closed_window_boundaries() {
+        let at = |y, m, d, h, min| {
+            Utc.with_ymd_and_hms(y, m, d, h, min, 0)
+                .single()
+                .expect("固定时刻合法")
+        };
+        assert_eq!(
+            Granularity::Day.floor(at(2026, 12, 11, 13, 45)),
+            Some(at(2026, 12, 11, 0, 0))
+        );
+        // 2026-12-11 是周五，周窗口对齐到周一 12-07。
+        assert_eq!(
+            Granularity::Week.floor(at(2026, 12, 11, 13, 45)),
+            Some(at(2026, 12, 7, 0, 0))
+        );
+        assert_eq!(
+            Granularity::Month.floor(at(2026, 12, 11, 0, 0)),
+            Some(DateTime::from_timestamp(1_795_046_400, 0).expect("合法")) // 2026-11-19T00:00:00Z
+        );
+        assert_eq!(Granularity::Custom.floor(at(2026, 12, 11, 0, 0)), None);
+        assert_eq!(
+            Granularity::Day.floor(at(2026, 12, 11, 0, 0)),
+            Some(at(2026, 12, 11, 0, 0))
+        );
     }
 }

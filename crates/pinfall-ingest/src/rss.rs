@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use feed_rs::model::{Entry, Link};
-use pinfall_types::{Lang, RawItem, Source, SourceId};
+use pinfall_types::{Lang, PublisherId, RawItem, Source, SourceId, TimeQuality};
 
 use crate::error::{IngestError, Result};
 use crate::transport::Transport;
@@ -114,13 +114,22 @@ impl RssSource {
                 timestamp.subsec_nanosecond().max(0) as u32,
             )
         });
+        let time_quality = match published_at {
+            // 只有日期时解析出的时刻是 00:00:00，按 DayOnly 处理。
+            Some(at) if at.timestamp().rem_euclid(86_400) == 0 => TimeQuality::DayOnly,
+            Some(_) => TimeQuality::PreciselyPublished,
+            None => TimeQuality::BatchOnly,
+        };
+        let publisher = PublisherId::from_url_str(&absolute);
 
         Ok(RawItem {
             source: self.id.clone(),
+            publisher,
             url: absolute,
             title,
             summary,
             published_at,
+            time_quality,
             lang_hint: self.lang_hint,
             fetched_at,
             geo_hints: Vec::new(),
@@ -202,5 +211,43 @@ mod tests {
             .expect_err("缺标题条目不得静默消失");
         assert!(error.to_string().contains("entry 2"), "{error}");
         assert!(error.to_string().contains("title"), "{error}");
+    }
+
+    fn rss_source() -> RssSource {
+        RssSource::new(
+            SourceId::new("test.rss").expect("合法来源"),
+            url::Url::parse("https://feed.example/rss").expect("合法地址"),
+            Some(Lang::En),
+            Arc::new(crate::transport::StaticTransport::new()),
+        )
+    }
+
+    #[test]
+    fn precise_and_day_only_rss_times_are_distinguished() {
+        let rss = r#"<?xml version="1.0" encoding="utf-8"?>
+            <rss version="2.0"><channel>
+              <title>t</title><link>https://feed.example</link><description>d</description>
+              <item>
+                <title>Precise</title><link>https://www.news.example/a</link>
+                <pubDate>Fri, 11 Dec 2026 09:30:00 GMT</pubDate>
+              </item>
+              <item>
+                <title>Day only</title><link>https://news.example/b</link>
+                <pubDate>Thu, 10 Dec 2026 00:00:00 GMT</pubDate>
+              </item>
+            </channel></rss>"#;
+        let items = rss_source()
+            .parse_bytes(rss.as_bytes(), DateTime::<Utc>::UNIX_EPOCH, 10)
+            .expect("RSS 合法");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].time_quality, TimeQuality::PreciselyPublished);
+        assert_eq!(
+            items[0]
+                .publisher
+                .as_ref()
+                .map(|publisher| publisher.as_str()),
+            Some("news.example")
+        );
+        assert_eq!(items[1].time_quality, TimeQuality::DayOnly);
     }
 }

@@ -1,10 +1,10 @@
 //! URL 规范化：`DocId` 的唯一输入，必须字节级确定。
 //!
 //! 规则（其余保持不变，避免误合并不同页面）：
-//! 1. 只接受 `http` / `https`；
-//! 2. 主机名统一小写、去掉默认端口（由 `url` crate 完成）；
+//! 1. 只接受 `http` / `https`，统一写为 `https`；
+//! 2. 主机名统一小写、去掉 `www.` 前缀、去掉默认端口（80/443）与末尾点；
 //! 3. 去掉片段（`#...`）；
-//! 4. 去掉跟踪参数（见 [`TRACKING_PARAMS`]），其余参数保持原有顺序；
+//! 4. 只剥离跨站通用跟踪参数（见 [`TRACKING_PARAMS`]），其余参数保持原有顺序；
 //! 5. 保留路径末尾斜杠，不做会改变语义的折叠。
 
 use crate::error::{IngestError, Result};
@@ -14,18 +14,16 @@ const TRACKING_PREFIXES: &[&str] = &["utm_"];
 
 /// 需要剥离的跟踪参数（精确匹配，键名比较时忽略大小写）。
 ///
-/// 只收录跨站通用、纯用于投放/分享归因的参数；语义性参数（如 `id`、`page`）
-/// 一律保留，避免不同页面被合并成同一 `DocId`。
+/// 只收录跨站通用、纯用于投放/分享归因的参数；`cid`/`source`/`from` 这类
+/// 可能承载内容或渠道语义的参数一律保留，宁可多留一个页面，也不误合并。
 pub const TRACKING_PARAMS: &[&str] = &[
     "_ga",
     "_gl",
     "campaign",
-    "cid",
     "cmp",
     "cmpid",
     "dclid",
     "fbclid",
-    "from",
     "gbraid",
     "gclid",
     "igshid",
@@ -41,7 +39,6 @@ pub const TRACKING_PARAMS: &[&str] = &[
     "scm",
     "share_source",
     "share_token",
-    "source",
     "spm",
     "srsltid",
     "sr_share",
@@ -88,6 +85,25 @@ pub fn canonicalize(raw: &str, base: Option<&url::Url>) -> Result<String> {
     let mut out = parsed;
     out.set_fragment(None);
 
+    // 统一 scheme 与裸域：http→https、去掉 www. 与末尾点。
+    // 端口只在「切换 scheme 后变成默认值」时移除，保留显式非默认端口语义。
+    if out.scheme() != "https" {
+        out.set_scheme("https")
+            .map_err(|_| invalid("无法统一为 HTTPS"))?;
+        if out.port() == Some(443) {
+            out.set_port(None)
+                .map_err(|_| invalid("无法去掉默认端口"))?;
+        }
+    }
+    if let Some(host) = out.host_str().map(str::to_owned) {
+        let normalized = host.trim_end_matches('.');
+        let normalized = normalized.strip_prefix("www.").unwrap_or(normalized);
+        if normalized != host && !normalized.is_empty() {
+            out.set_host(Some(normalized))
+                .map_err(|_| invalid("无法去掉 www/末尾点"))?;
+        }
+    }
+
     if let Some(query) = out.query() {
         let kept: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
             .filter(|(key, _)| !is_tracking(key))
@@ -123,7 +139,31 @@ mod tests {
     fn removes_all_default_ports_and_lowercases_host() {
         assert_eq!(
             canonicalize("HTTP://News.Example.COM:80/a", None).expect("合法"),
-            "http://news.example.com/a"
+            "https://news.example.com/a"
+        );
+        assert_eq!(
+            canonicalize("https://example.com:443/a", None).expect("合法"),
+            "https://example.com/a"
+        );
+    }
+
+    #[test]
+    fn unifies_scheme_www_and_trailing_dot() {
+        let bare = canonicalize("https://example.com/a?x=1", None).expect("合法");
+        for raw in [
+            "http://example.com/a?x=1",
+            "https://www.example.com/a?x=1",
+            "http://WWW.Example.com.:80/a?x=1",
+        ] {
+            assert_eq!(canonicalize(raw, None).expect("合法"), bare, "{raw}");
+        }
+    }
+
+    #[test]
+    fn keeps_semantic_cid_source_and_from_params() {
+        assert_eq!(
+            canonicalize("https://example.com/a?cid=42&source=home&from=feed", None).expect("合法"),
+            "https://example.com/a?cid=42&source=home&from=feed"
         );
     }
 

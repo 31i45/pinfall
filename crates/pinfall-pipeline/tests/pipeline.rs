@@ -101,10 +101,12 @@ impl Source for WindowOnlySource {
 fn raw_item(source: &SourceId, url: &str, at: DateTime<Utc>) -> RawItem {
     RawItem {
         source: source.clone(),
+        publisher: None,
         url: url.to_owned(),
         title: url.to_owned(),
         summary: None,
         published_at: Some(at),
+        time_quality: pinfall_types::TimeQuality::PreciselyPublished,
         lang_hint: None,
         fetched_at: at,
         geo_hints: Vec::new(),
@@ -158,10 +160,15 @@ fn null_normalize(item: &RawItem) -> ContractResult<NormalizedDocument> {
     Ok(NormalizedDocument {
         id: pinfall_types::DocId::from_url(&item.url),
         source: item.source.clone(),
+        publisher: item
+            .publisher
+            .clone()
+            .or_else(|| pinfall_types::PublisherId::from_url_str(&item.url)),
         canonical_url: item.url.clone(),
         title: item.title.clone(),
         summary: item.summary.clone(),
         published_at: item.published_at,
+        time_quality: item.time_quality,
         fetched_at: item.fetched_at,
         lang: item.lang_hint.unwrap_or(pinfall_types::Lang::Unknown),
         geo_hints: item.geo_hints.clone(),

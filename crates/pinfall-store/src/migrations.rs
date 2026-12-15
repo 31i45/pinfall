@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use crate::error::{StoreError, StoreResult};
 
 /// 本实现支持的最高 schema 版本。
-pub const LATEST_SCHEMA_VERSION: u32 = 1;
+pub const LATEST_SCHEMA_VERSION: u32 = 2;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE documents (
@@ -96,7 +96,13 @@ CREATE TABLE runs (
 );
 "#;
 
-const MIGRATIONS: &[(u32, &str)] = &[(1, MIGRATION_1)];
+const MIGRATION_2: &str = r#"
+ALTER TABLE documents ADD COLUMN publisher_id TEXT;
+ALTER TABLE documents ADD COLUMN time_quality TEXT;
+CREATE INDEX documents_by_publisher ON documents(publisher_id);
+"#;
+
+const MIGRATIONS: &[(u32, &str)] = &[(1, MIGRATION_1), (2, MIGRATION_2)];
 
 /// 只读打开时校验 schema，不创建版本表、不执行迁移。
 pub fn check_current(conn: &Connection) -> StoreResult<()> {

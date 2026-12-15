@@ -35,10 +35,12 @@ fn document(title: &str) -> NormalizedDocument {
     NormalizedDocument {
         id: DocId::from_url(title),
         source: SourceId::new("combo.feed").expect("合法来源"),
+        publisher: None,
         canonical_url: title.to_owned(),
         title: title.to_owned(),
         summary: None,
         published_at: None,
+        time_quality: pinfall_types::TimeQuality::BatchOnly,
         fetched_at: Utc::now(),
         lang: Lang::Unknown,
         geo_hints: Vec::new(),

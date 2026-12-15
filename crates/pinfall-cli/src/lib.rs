@@ -436,11 +436,35 @@ fn run_build(db: &Path, args: BuildArgs) -> Result<(), CliError> {
     Ok(())
 }
 
-/// 线上模式的窗口：`--end` 给出右边界，省略时取当前 UTC 时刻。
+/// 线上模式的窗口：只构建已闭合窗口。
+///
+/// 未显式给 `--end` 时取 `floor(now, granularity)`；显式给出但未对齐到窗口边界
+/// （或对应窗口尚未闭合）时硬失败，并给出可直接使用的对齐值，绝不静默下取整。
 fn live_window(end: Option<&str>, granularity: Granularity) -> Result<Window, CliError> {
+    let now = Utc::now();
     let end = match end {
-        Some(raw) => DateTime::parse_from_rfc3339(raw)?.with_timezone(&Utc),
-        None => Utc::now(),
+        Some(raw) => {
+            let parsed = DateTime::parse_from_rfc3339(raw)?.with_timezone(&Utc);
+            let aligned = granularity
+                .floor(parsed)
+                .ok_or_else(|| CliError::Usage("--live 只支持 day/week/month 粒度".to_owned()))?;
+            if aligned != parsed {
+                return Err(CliError::Usage(format!(
+                    "--end {raw} 未对齐到 {} 窗口边界；请改用 {}",
+                    granularity.slug(),
+                    aligned.to_rfc3339()
+                )));
+            }
+            if parsed > now {
+                return Err(CliError::Usage(format!(
+                    "--end {raw} 对应的窗口尚未闭合，只构建已闭合窗口"
+                )));
+            }
+            parsed
+        }
+        None => granularity
+            .floor(now)
+            .ok_or_else(|| CliError::Usage("--live 只支持 day/week/month 粒度".to_owned()))?,
     };
     Ok(Window::ending_at(end, granularity)?)
 }
@@ -785,4 +809,46 @@ fn window_label(window: &Window) -> String {
         window.start_utc.to_rfc3339(),
         window.end_utc.to_rfc3339()
     )
+}
+
+#[cfg(test)]
+mod live_window_tests {
+    use super::*;
+    use chrono::Duration;
+
+    #[test]
+    fn unaligned_end_is_rejected_with_the_aligned_value() {
+        let error = live_window(Some("2026-12-11T13:45:00Z"), Granularity::Day)
+            .expect_err("未对齐必须失败");
+        let text = error.to_string();
+        assert!(text.contains("2026-12-11T00:00:00+00:00"), "{text}");
+        assert!(text.contains("未对齐"), "{text}");
+    }
+
+    #[test]
+    fn aligned_past_end_builds_the_closed_window() {
+        let window =
+            live_window(Some("2026-12-10T00:00:00Z"), Granularity::Day).expect("已闭合窗口");
+        assert_eq!(window.end_utc.to_rfc3339(), "2026-12-10T00:00:00+00:00");
+        assert_eq!(window.duration(), Duration::hours(24));
+    }
+
+    #[test]
+    fn future_end_is_rejected_as_not_closed() {
+        let future = Granularity::Day.floor(Utc::now()).expect("日粒度") + Duration::days(2);
+        let raw = future.to_rfc3339();
+        let error = live_window(Some(&raw), Granularity::Day).expect_err("未来窗口必须失败");
+        assert!(error.to_string().contains("尚未闭合"), "{error}");
+    }
+
+    #[test]
+    fn missing_end_floors_now_to_the_granularity() {
+        let window = live_window(None, Granularity::Day).expect("默认窗口");
+        assert_eq!(
+            Granularity::Day.floor(window.end_utc),
+            Some(window.end_utc),
+            "默认窗口必须对齐"
+        );
+        assert!(window.end_utc <= Utc::now());
+    }
 }

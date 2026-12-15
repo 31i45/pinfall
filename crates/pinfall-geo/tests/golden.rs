@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use pinfall_geo::{GazetteerAnchorer, fold};
 use pinfall_types::{
     AnchorMethod, CityId, CountryCode, DocId, GeoHint, Lang, NormalizedDocument, PlaceAnchorer,
-    PlaceId, SourceId,
+    PlaceId, PublisherId, SourceId, TimeQuality,
 };
 use serde::Deserialize;
 
@@ -99,10 +99,12 @@ fn build_doc(case: &Case) -> NormalizedDocument {
     NormalizedDocument {
         id: DocId::from_url(&url),
         source: SourceId::new("golden").expect("合法来源"),
+        publisher: PublisherId::from_url_str(&url),
         canonical_url: url,
         title: case.title.clone(),
         summary: case.summary.clone(),
         published_at: None,
+        time_quality: TimeQuality::BatchOnly,
         fetched_at: DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
             .expect("固定时间")
             .with_timezone(&Utc),

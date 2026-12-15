@@ -81,10 +81,12 @@ fn docs_for(
                 doc: NormalizedDocument {
                     id: DocId::from_url(&url),
                     source: SourceId::new("fixture").expect("固定来源标识合法"),
+                    publisher: pinfall_types::PublisherId::from_url_str(&url),
                     canonical_url: url,
                     title: format!("{} report {index}", spec.name_en),
                     summary: None,
                     published_at: Some(published_at),
+                    time_quality: pinfall_types::TimeQuality::PreciselyPublished,
                     fetched_at: window.end_utc,
                     lang: Lang::En,
                     geo_hints: Vec::new(),

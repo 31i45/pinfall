@@ -554,7 +554,8 @@ impl Pipeline {
 
 /// 合并库内同窗口文档与本次抓取文档。
 ///
-/// 按 `DocId` 去重：库内文档先入表，本次抓取的同 `DocId` 文档覆盖它（upsert 语义）；
+/// 按 `DocId` 去重：库内文档先入表，本次抓取的同 `DocId` 文档覆盖其内容；
+/// 但 `published_at` 与 `time_quality` 以库内首见值为准，窗口归属不会因重抓而漂移。
 /// 输出按 `DocId` 升序，保证同一输入集合产生确定的文档顺序。
 fn merge_with_stored(
     window: &Window,
@@ -579,7 +580,13 @@ fn merge_with_stored(
             },
         );
     }
-    for document in fetched {
+    for mut document in fetched {
+        if let Some(existing) = merged.get(&document.normalized.id) {
+            document.normalized.published_at = existing.normalized.published_at;
+            document.normalized.time_quality = existing.normalized.time_quality;
+            document.anchored.doc.published_at = existing.normalized.published_at;
+            document.anchored.doc.time_quality = existing.normalized.time_quality;
+        }
         merged.insert(document.normalized.id, document);
     }
     merged.into_values().collect()
@@ -594,4 +601,91 @@ fn count_sources(documents: &[AnchoredDocument]) -> Vec<SourceCount> {
         .into_iter()
         .map(|(source, doc_count)| SourceCount { source, doc_count })
         .collect()
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+    use chrono::{TimeZone, Utc};
+    use pinfall_store::StoredDocument;
+    use pinfall_types::{
+        AnchoredDocument, Granularity, Lang, NormalizedDocument, PublisherId, RawItem, SourceId,
+        TimeQuality,
+    };
+
+    fn parts(
+        url: &str,
+        at: chrono::DateTime<Utc>,
+    ) -> (RawItem, NormalizedDocument, AnchoredDocument) {
+        let source = SourceId::new("test.feed").expect("合法来源");
+        let normalized = NormalizedDocument {
+            id: DocId::from_url(url),
+            source: source.clone(),
+            publisher: PublisherId::from_url_str(url),
+            canonical_url: url.to_owned(),
+            title: "Tokyo quake".to_owned(),
+            summary: None,
+            published_at: Some(at),
+            time_quality: TimeQuality::PreciselyPublished,
+            fetched_at: at,
+            lang: Lang::En,
+            geo_hints: Vec::new(),
+        };
+        let raw = RawItem {
+            source: source.clone(),
+            publisher: normalized.publisher.clone(),
+            url: url.to_owned(),
+            title: normalized.title.clone(),
+            summary: None,
+            published_at: Some(at),
+            time_quality: TimeQuality::PreciselyPublished,
+            lang_hint: Some(Lang::En),
+            fetched_at: at,
+            geo_hints: Vec::new(),
+        };
+        let anchored = AnchoredDocument {
+            doc: normalized.clone(),
+            places: Vec::new(),
+        };
+        (raw, normalized, anchored)
+    }
+
+    #[test]
+    fn merge_keeps_the_first_seen_published_at() {
+        let start = Utc
+            .with_ymd_and_hms(2026, 12, 10, 0, 0, 0)
+            .single()
+            .expect("固定时刻");
+        let window = Window::new(
+            start,
+            start + chrono::Duration::days(1),
+            Granularity::Custom,
+        )
+        .expect("合法窗口");
+        let first = start + chrono::Duration::hours(8);
+        let refetched = start + chrono::Duration::hours(11);
+        let url = "https://example.com/news/frozen";
+
+        let (raw, normalized, anchored) = parts(url, first);
+        let stored = vec![StoredDocument {
+            raw,
+            normalized,
+            anchored,
+        }];
+        let (raw, normalized, anchored) = parts(url, refetched);
+        let fetched = vec![BuildDocument {
+            raw,
+            normalized,
+            anchored,
+        }];
+
+        let merged = merge_with_stored(&window, &stored, fetched);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].normalized.published_at, Some(first));
+        assert_eq!(merged[0].anchored.doc.published_at, Some(first));
+        assert_eq!(
+            merged[0].normalized.time_quality,
+            TimeQuality::PreciselyPublished
+        );
+    }
 }

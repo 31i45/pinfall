@@ -6,11 +6,12 @@
 //!
 //! ```text
 //! Source（RSS/Atom、GDELT GKG）
-//!   → RawItem            原始 URL / 标题 / 摘要 / 时间 / 语言提示 / geo_hints
-//!   → NormalizedDocument canonical_url、DocId、NFC 标题、UTC 时间、Lang
+//!   → RawItem            原始 URL / 标题 / 摘要 / 时间 / publisher? / time_quality / geo_hints
+//!   → NormalizedDocument canonical_url、DocId、发布者、NFC 标题、UTC 时间、time_quality、Lang
 //! ```
 //!
-//! 约定：
+//! 身份约定：`DocId` 只由规范化 URL 决定；标题去重键是 `(PublisherId, 标题指纹)`，
+//! 跨发布者保留同题通稿，同一发布者跨采集通道合并。
 //! - 全同步实现，使用 `ureq`；不引入 async 运行时。
 //! - 网络、解析、数据缺失一律返回 [`IngestError`]，不静默降级、不伪造数据。
 //! - 测试默认走离线回放（[`StaticTransport`] + `fixtures/ingest/`）；

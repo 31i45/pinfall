@@ -466,10 +466,12 @@ mod tests {
         let doc = NormalizedDocument {
             id: pinfall_types::DocId::from_url(text),
             source: pinfall_types::SourceId::new("test.feed").expect("合法来源"),
+            publisher: None,
             canonical_url: text.to_owned(),
             title: text.to_owned(),
             summary: None,
             published_at: None,
+            time_quality: pinfall_types::TimeQuality::BatchOnly,
             fetched_at: chrono::Utc::now(),
             lang: Lang::Unknown,
             geo_hints: Vec::new(),

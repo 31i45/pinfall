@@ -9,11 +9,11 @@
 //! # 五项分项
 //!
 //! - `coverage`：报道数，窗口内 min-max 归一化；
-//! - `sources`：独立来源数，按规范化 URL 的域名去重后窗口内 min-max；
+//! - `sources`：独立发布者数（`PublisherId` 去重，legacy 文档回退 URL host）的窗口内 min-max；
 //! - `velocity`：相对 28 天同粒度基线的 z-score，用配置中的
 //!   `[fade_z, erupt_z]` 映射到 `[0,1]`；
 //! - `recency`：半衰期为窗口长度 × `half_life_ratio` 的指数衰减均值；
-//! - `concentration`：地点内 Top1 关键词词频占比；无关键词时退化为来源集中度。
+//! - `concentration`：地点内 Top1 关键词词频占比；无关键词时退化为发布者集中度。
 //!
 //! 每项都保留原始量（`coverage_raw`、`sources_raw`、`velocity_z`、
 //! `concentration_raw`），权重全部来自 [`HeatConfig`]。

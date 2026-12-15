@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, NaiveDateTime, TimeZone, Utc};
-use pinfall_types::{GeoHint, RawItem, Source, SourceId, Window};
+use pinfall_types::{GeoHint, PublisherId, RawItem, Source, SourceId, TimeQuality, Window};
 
 use crate::error::{IngestError, Result};
 use crate::html::{decode_entities, html_to_text};
@@ -228,15 +228,21 @@ impl GdeltGkgSource {
                 batch.skips.short_record += 1;
                 continue;
             }
-            let Some(published_at) = parse_gkg_date(record.get(1).unwrap_or_default()) else {
+            let Some(batch_at) = parse_gkg_date(record.get(1).unwrap_or_default()) else {
                 batch.skips.bad_date += 1;
                 continue;
+            };
+            let extras = record.get(26).unwrap_or_default();
+            // 优先使用页面级精确发布时间；缺失时回退 GDELT 批次时间并标记 BatchOnly。
+            let (published_at, time_quality) = match extract_precise_timestamp(extras) {
+                Some(precise) => (precise, TimeQuality::PreciselyPublished),
+                None => (batch_at, TimeQuality::BatchOnly),
             };
             if published_at < since {
                 batch.skips.too_old += 1;
                 continue;
             }
-            let Some(title) = extract_page_title(record.get(26).unwrap_or_default()) else {
+            let Some(title) = extract_page_title(extras) else {
                 batch.skips.no_title += 1;
                 continue;
             };
@@ -245,13 +251,17 @@ impl GdeltGkgSource {
                 batch.skips.no_url += 1;
                 continue;
             }
+            // 第 3 列 SourceCommonName；为空时由规范化阶段回退 URL host。
+            let publisher = PublisherId::new(record.get(3).unwrap_or_default().trim()).ok();
 
             batch.items.push(RawItem {
                 source: self.id.clone(),
+                publisher,
                 url: url_field.to_owned(),
                 title,
                 summary: None,
                 published_at: Some(published_at),
+                time_quality,
                 lang_hint: None,
                 fetched_at,
                 geo_hints: parse_v2_locations(record.get(10).unwrap_or_default()),
@@ -321,6 +331,16 @@ fn latest_batch_timestamp(url: &url::Url) -> Result<DateTime<Utc>> {
                 "GKG 批次文件名包含无效 UTC 时间：{filename}，应为 YYYYMMDDHHMMSS.gkg.csv.zip"
             ))
         })
+}
+
+/// 从 `V2ExtrasXML` 抽取 `<PAGE_PRECISEPUBTIMESTAMP>`；没有就返回 `None`。
+fn extract_precise_timestamp(extras: &str) -> Option<DateTime<Utc>> {
+    const OPEN: &str = "<PAGE_PRECISEPUBTIMESTAMP>";
+    const CLOSE: &str = "</PAGE_PRECISEPUBTIMESTAMP>";
+    let start = extras.find(OPEN)? + OPEN.len();
+    let rest = &extras[start..];
+    let end = rest.find(CLOSE)?;
+    parse_gkg_date(rest[..end].trim())
 }
 
 /// 从 `V2ExtrasXML` 抽取 `<PAGE_TITLE>`；没有就返回 `None`。
@@ -552,7 +572,73 @@ mod tests {
         assert_eq!(item.geo_hints[0].feature.as_deref(), Some("city"));
         assert!((item.geo_hints[0].lat - 35.6895).abs() < 1e-6);
         assert_eq!(item.geo_hints[1].feature.as_deref(), Some("country"));
+        assert_eq!(
+            item.publisher.as_ref().map(|publisher| publisher.as_str()),
+            Some("example.com")
+        );
+        assert_eq!(item.time_quality, TimeQuality::BatchOnly);
         assert_eq!(batch.skips, GkgSkips::default());
+    }
+
+    fn row_with(url: &str, title: &str, source: &str, precise: Option<&str>) -> String {
+        let timestamp = "20261211090000";
+        let mut fields: Vec<String> = (0..GKG_COLUMNS).map(|_| String::new()).collect();
+        fields[0] = format!("{timestamp}-1");
+        fields[1] = timestamp.to_owned();
+        fields[3] = source.to_owned();
+        fields[4] = url.to_owned();
+        let precise = precise
+            .map(|value| format!("<PAGE_PRECISEPUBTIMESTAMP>{value}</PAGE_PRECISEPUBTIMESTAMP>"))
+            .unwrap_or_default();
+        fields[26] = format!("<PAGE_TITLE>{title}</PAGE_TITLE>{precise}");
+        fields.join("\t")
+    }
+
+    #[test]
+    fn precise_timestamp_wins_over_batch_date() {
+        let csv = row_with(
+            "https://news.example/a",
+            "Tokyo quake",
+            "news.example",
+            Some("20261211085500"),
+        );
+        let since = DateTime::parse_from_rfc3339("2026-12-11T00:00:00Z")
+            .expect("合法时间")
+            .with_timezone(&Utc);
+        let batch = source()
+            .parse_csv(csv.as_bytes(), since, 10)
+            .expect("解析成功");
+        let item = &batch.items[0];
+        assert_eq!(
+            item.published_at.expect("有时间").to_rfc3339(),
+            "2026-12-11T08:55:00+00:00"
+        );
+        assert_eq!(item.time_quality, TimeQuality::PreciselyPublished);
+        assert_eq!(
+            item.publisher.as_ref().map(|publisher| publisher.as_str()),
+            Some("news.example")
+        );
+    }
+
+    #[test]
+    fn empty_source_common_name_falls_back_to_url_host() {
+        let csv = row_with("https://www.fallback.example/a", "Tokyo quake", "", None);
+        let since = DateTime::parse_from_rfc3339("2026-12-11T00:00:00Z")
+            .expect("合法时间")
+            .with_timezone(&Utc);
+        let batch = source()
+            .parse_csv(csv.as_bytes(), since, 10)
+            .expect("解析成功");
+        assert!(batch.items[0].publisher.is_none());
+
+        let document = crate::normalize_item(batch.items[0].clone(), None).expect("规范化成功");
+        assert_eq!(
+            document
+                .publisher
+                .as_ref()
+                .map(|publisher| publisher.as_str()),
+            Some("fallback.example")
+        );
     }
 
     #[test]

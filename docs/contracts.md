@@ -66,6 +66,8 @@ pub struct HeatCell {
   `0.420000001`）也必须拒绝，不得先舍入成合法值后通过校验。
 - `name_en` 非空，`doc_count ≥ 1`。
 - `top_keywords` 下标必须落在 `keywords` 范围内且不得重复。
+- `independent_sources` 是窗口内该地点的独立 `PublisherId` 数；仅 legacy 文档缺少发布者时才回退
+  规范化 URL 的 host，统计期不得重新解析 URL；`doc_count` 仍按文档数。
 - `cells` 满足 `cmp_cells` 非降序且不得出现重复 `PlaceId`，`keywords` 满足 `cmp_keywords` 非降序，否则 `Error::NotCanonical`。
 - 关键词：`term` 非空、`df ≥ 1`、`tf ≥ df`、`tf_idf ≥ 0`、`burst ≥ 0`，`places` 按 `PlaceId` 升序且去重。
   `term` 是**展示词项**：中文为原词，英文为窗口内出现次数最多的表层词形（并列取字典序最小），
@@ -77,12 +79,23 @@ pub struct HeatCell {
 1. 浮点一律 `f32`，写入前用 `quantize`/`round4` 量化到 4 位小数；序列化用 `serde_f32_4dp`（先升 f64 再量化，文本形如 `35.6895`）。
 2. 排序：`cells` 按 `cmp_cells`（热度降序 → `PlaceId` 稳定序）；`keywords` 按 `cmp_keywords`（TF-IDF 降序 → 突增降序 → 词项目字典序）。
 3. 任何 `HashMap` 迭代序都不得参与输出；需要键值容器时用 `BTreeMap` 或已排序 `Vec`（`Baseline::per_place` 即 `Vec<(PlaceId, PlaceBaseline)>`）。
-4. `DocId = SHA256(canonical_url)` 前 16 字节，小写 hex 表示；URL 规范化由 S1 负责。
-5. 入库与计算全 UTC；RFC3339 输入的小数秒必须保留。新文档索引使用固定九位小数；读取 schema v1
+4. `DocId = SHA256(canonical_url)` 前 16 字节，小写 hex 表示；URL 规范化由 S1 负责。规范化只接受
+   `http`/`https` 并统一写为 `https`，主机名小写、去掉 `www.`/末尾点/默认端口，去掉 fragment；
+   只剥离跨站通用跟踪参数（`utm_*`、`fbclid`、`gclid` 等），`cid`/`source`/`from` 等可能承载语义的
+   参数保留。规范化规则一旦变化就会改变 `DocId`，**旧库必须重建，禁止新旧 ID 静默混用**。
+5. 发布者身份 `PublisherId` 是稳定域名：小写、IDN 转 punycode、去掉 `www.`、文本长度 ≤ 253。
+   `SourceId` 保持采集通道语义（`bbc.rss`、`gdelt.gkg`），不得改成域名。`Deduper` 的标题键为
+   `(PublisherId, title fingerprint)`：跨发布者保留同题报道，同一发布者跨通道同题合并；`DocId`
+   仍全局唯一。缺失发布者时回退规范化 URL 的 host，不在统计期二次解析。
+6. 入库与计算全 UTC；RFC3339 输入的小数秒必须保留。新文档索引使用固定九位小数；读取 schema v1
    旧整秒索引时，SQL 只按起止所在秒做索引粗筛，最终以 `normalized_json` 保留的原始发布时间执行
    精确半开窗口比较，因此旧索引曾被截断的小数秒也不会改变窗口归属。本地时区只在 UI 层出现。
-6. canonical JSON：`serde_json` 默认 `Map`（BTreeMap）→ 对象键字典序。**禁止启用 `serde_json/preserve_order`**，否则字节级可复现失效。
-7. 快照与导出的字节由 `to_canonical_json(_pretty)` 产生；`canonical_digest` 作为配置/快照指纹。
+7. `published_at` 首见即冻结：`documents` 行首次写入后不再覆盖，窗口归属只看它。`time_quality`
+   表示时间来源：GDELT 优先 `V2ExtrasXML` 的 `<PAGE_PRECISEPUBTIMESTAMP>`（`PreciselyPublished`），
+   缺失回退批次 `DATE`（`BatchOnly`）；RSS 有时刻为 `PreciselyPublished`，只给出日期
+   （解析为 `00:00:00`）为 `DayOnly`，完全缺失为 `BatchOnly`。`--live` 只构建已闭合窗口，进行中窗口不写快照、不进基线。
+8. canonical JSON：`serde_json` 默认 `Map`（BTreeMap）→ 对象键字典序。**禁止启用 `serde_json/preserve_order`**，否则字节级可复现失效。
+9. 快照与导出的字节由 `to_canonical_json(_pretty)` 产生；`canonical_digest` 作为配置/快照指纹。
 
 ### 3.3 状态、文案与单位
 
@@ -112,8 +125,8 @@ pub struct KeywordSet { window, keywords, place_tf }
 文档流：
 
 ```text
-RawItem            (S1 采集：原始 URL/标题/时间/语言提示/geo_hints)
-  → NormalizedDocument (S1 规范化：canonical_url、DocId、NFC 标题、UTC 时间、Lang)
+RawItem            (S1 采集：原始 URL/标题/时间/语言提示/publisher?/time_quality/geo_hints)
+  → NormalizedDocument (S1 规范化：canonical_url、DocId、发布者、NFC 标题、UTC 时间、time_quality、Lang)
   → AnchoredDocument   (S2 锚定：places: Vec<PlaceMention>，按置信度降序、PlaceId 稳定序)
   → KeywordSet         (S3 统计)
   → HeatField          (S4 计算)
@@ -141,6 +154,10 @@ RawItem            (S1 采集：原始 URL/标题/时间/语言提示/geo_hints)
 > 若要进一步收敛为「`pipeline` 不依赖 `store`」，需要把快照持久化拆到独立编排层，属 M2 架构决策，本版本未实施。
 
 ### 5.1 快照持久化与恢复
+
+- `documents` 在 schema v2 增 `publisher_id`、`time_quality` 与 `documents_by_publisher` 索引；
+  迁移幂等。`publisher_id` 为空的旧行按 legacy 处理：可按 `DocId` 读取，但不得参与构建、基线或
+  窗口统计，旧库需要按新规范化规则重建。
 
 - SQLite `snapshots.canonical_json` 是镜像恢复的唯一 canonical 来源；镜像文件必须是该文本加一个换行。
   默认镜像目录为数据库父目录下 `snapshots/<完整数据库文件名>/`，同目录不同数据库不得共享恢复意图；

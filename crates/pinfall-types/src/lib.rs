@@ -38,10 +38,10 @@ pub use heat::{
     Baseline, Breakdown, HeatCell, HeatField, HeatInput, HotState, PlaceBaseline, SCHEMA_VERSION,
     Trend, cmp_cells, cmp_keywords, quantize, sort_cells, sort_keywords,
 };
-pub use ids::{CityId, CountryCode, DocId, PlaceId, SourceId};
+pub use ids::{CityId, CountryCode, DocId, PlaceId, PublisherId, SourceId};
 pub use item::{
     AnchorMethod, AnchoredDocument, Deduper, GeoHint, NormalizedDocument, PlaceMention, RawItem,
-    title_fingerprint,
+    TimeQuality, title_fingerprint,
 };
 pub use keyword::{KeywordSet, KeywordSummary};
 pub use lang::Lang;

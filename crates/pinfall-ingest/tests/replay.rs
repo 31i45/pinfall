@@ -17,7 +17,7 @@ use pinfall_ingest::{
     Collector, GdeltGkgSource, IngestConfig, RssSource, StaticTransport, Transport, canonicalize,
     normalize_item,
 };
-use pinfall_types::{Lang, SourceId};
+use pinfall_types::{Lang, SourceId, TimeQuality};
 
 fn fixture(relative: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -141,10 +141,10 @@ fn gdelt_fixture_yields_real_titles_and_geo_hints() {
         transport,
     );
 
-    let batch = source
-        .fetch_batch(fixed("2026-12-11T00:00:00Z"), 10)
-        .expect("回放解析成功");
-    assert_eq!(batch.items.len(), 6, "夹具含 6 条记录");
+    let since = fixed("2026-12-11T00:00:00Z");
+    let batch = source.fetch_batch(since, 10).expect("回放解析成功");
+    // 夹具 6 条里有 1 条的精确发布时间是 12-10，按 published_at 归属被 since 过滤。
+    assert_eq!(batch.items.len(), 5, "夹具含 6 条记录，1 条早于 since");
     assert_eq!(batch.skips.no_title, 0, "夹具中每条都有 PAGE_TITLE");
 
     for item in &batch.items {
@@ -154,11 +154,35 @@ fn gdelt_fixture_yields_real_titles_and_geo_hints() {
             "{}",
             item.title
         );
-        assert_eq!(
-            item.published_at.expect("GKG 必须带时间").to_rfc3339(),
-            "2026-12-11T09:00:00+00:00"
+        assert!(
+            item.published_at.is_some_and(|at| at >= since),
+            "{} 的时间早于 since",
+            item.title
+        );
+        assert!(
+            item.publisher
+                .as_ref()
+                .is_some_and(|publisher| !publisher.as_str().is_empty()),
+            "第 3 列 SourceCommonName 非空"
         );
     }
+    // 无精确时间的记录回退批次时间；有精确时间的记录标记 PreciselyPublished。
+    assert_eq!(batch.items[0].time_quality, TimeQuality::BatchOnly);
+    assert_eq!(
+        batch.items[0]
+            .published_at
+            .expect("有批次时间")
+            .to_rfc3339(),
+        "2026-12-11T09:00:00+00:00"
+    );
+    assert_eq!(batch.items[1].time_quality, TimeQuality::PreciselyPublished);
+    assert_eq!(
+        batch.items[1]
+            .published_at
+            .expect("有精确时间")
+            .to_rfc3339(),
+        "2026-12-11T13:42:00+00:00"
+    );
 
     let with_geo: Vec<_> = batch
         .items
@@ -166,8 +190,8 @@ fn gdelt_fixture_yields_real_titles_and_geo_hints() {
         .filter(|item| !item.geo_hints.is_empty())
         .collect();
     assert!(
-        with_geo.len() >= 3,
-        "至少 3 条记录带 V2Locations，实际 {}",
+        with_geo.len() >= 2,
+        "过滤后至少 2 条记录带 V2Locations，实际 {}",
         with_geo.len()
     );
     let hint = &with_geo[0].geo_hints[0];
@@ -203,7 +227,11 @@ fn gdelt_zip_export_is_decompressed_before_parsing() {
     let batch = source
         .fetch_batch(fixed("2026-12-11T00:00:00Z"), 10)
         .expect("zip 解析成功");
-    assert_eq!(batch.items.len(), 6);
+    assert_eq!(
+        batch.items.len(),
+        5,
+        "与 csv 路径一致，按 published_at 过滤"
+    );
 }
 
 #[test]

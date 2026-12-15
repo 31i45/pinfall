@@ -23,10 +23,12 @@ fn doc_at(index: usize, title: &str, published: DateTime<Utc>) -> AnchoredDocume
         doc: NormalizedDocument {
             id: DocId::from_url(&canonical_url),
             source: SourceId::new("stats.feed").expect("合法来源"),
+            publisher: None,
             canonical_url,
             title: title.to_owned(),
             summary: None,
             published_at: Some(published),
+            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
             fetched_at: at(11),
             lang: Lang::Unknown,
             geo_hints: Vec::new(),

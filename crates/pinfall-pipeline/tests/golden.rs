@@ -69,6 +69,18 @@ fn golden_pipeline_snapshot_is_byte_reproducible() {
         to_canonical_json(&first.field).expect("首次 canonical"),
         to_canonical_json(&second.field).expect("二次 canonical")
     );
+    let first_ids: Vec<_> = first
+        .documents
+        .iter()
+        .map(|doc| doc.normalized.id)
+        .collect();
+    let second_ids: Vec<_> = second
+        .documents
+        .iter()
+        .map(|doc| doc.normalized.id)
+        .collect();
+    assert_eq!(first_ids, second_ids, "同一历史窗口重建设必须文档集合一致");
+    assert_eq!(first_ids.len(), second.documents.len());
 
     let loaded = store.load(cassette.window()).expect("读回热度场");
     assert_eq!(loaded, cassette.heatfield);

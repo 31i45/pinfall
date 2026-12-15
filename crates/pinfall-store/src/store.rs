@@ -14,7 +14,7 @@ use chrono::{DateTime, SecondsFormat, Timelike, Utc};
 use pinfall_types::{
     AlgoVersion, Error as ContractError, GDELT_BATCH_MINUTES, GDELT_SOURCE_PREFIX, HeatCell,
     HeatConfig, HeatField, HeatFieldSource, Lang, PlaceId, Result as ContractResult, SourceId,
-    Window, WindowCoverage, canonical_digest, round4, to_canonical_json,
+    TimeQuality, Window, WindowCoverage, canonical_digest, round4, to_canonical_json,
 };
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
@@ -382,7 +382,10 @@ impl Store {
             .transpose()
     }
 
-    /// 读取发布时间落在窗口内的全部文档，按 `DocId` 稳定升序。
+    /// 读取发布时间落在窗口内的全部新身份文档，按 `DocId` 稳定升序。
+    ///
+    /// `publisher_id` 为空的是迁移前的 legacy 行（旧 DocId/来源去重规则），不参与构建
+    /// 与基线，必须按新规则重建；旧行不会被删除，按 ID 仍可用 [`Store::document`] 读取。
     pub fn documents_in_window(&self, window: &Window) -> StoreResult<Vec<StoredDocument>> {
         let conn = self.connection()?;
         // 旧行的整秒形式以 Z 结尾，不能直接与九位小数边界做精确文本比较。
@@ -395,7 +398,8 @@ impl Store {
         let coarse_end = window.end_utc.with_nanosecond(0).expect("纳秒归零总是合法");
         let mut stmt = conn.prepare(
             "SELECT raw_json, normalized_json, anchored_json FROM documents\n\
-             WHERE published_at IS NOT NULL AND published_at >= ?1 AND published_at <= ?2\n\
+             WHERE publisher_id IS NOT NULL\n\
+               AND published_at IS NOT NULL AND published_at >= ?1 AND published_at <= ?2\n\
              ORDER BY doc_id ASC",
         )?;
         let rows = stmt.query_map(
@@ -1213,15 +1217,17 @@ fn count_to_u32(count: usize, label: &str) -> StoreResult<u32> {
 fn write_documents(tx: &Transaction<'_>, docs: &[DocumentInput<'_>]) -> StoreResult<()> {
     let mut stmt = tx.prepare(
         "INSERT INTO documents (\
-             doc_id, source_id, canonical_url, title, summary, published_at, fetched_at, \
-             lang, geo_hints_json, raw_json, normalized_json, anchored_json\
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)\n\
+             doc_id, source_id, publisher_id, canonical_url, title, summary, published_at, \
+             time_quality, fetched_at, lang, geo_hints_json, raw_json, normalized_json, anchored_json\
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)\n\
          ON CONFLICT(doc_id) DO UPDATE SET\n\
              source_id = excluded.source_id,\n\
+             publisher_id = COALESCE(documents.publisher_id, excluded.publisher_id),\n\
              canonical_url = excluded.canonical_url,\n\
              title = excluded.title,\n\
              summary = excluded.summary,\n\
-             published_at = excluded.published_at,\n\
+             published_at = documents.published_at,\n\
+             time_quality = COALESCE(documents.time_quality, excluded.time_quality),\n\
              fetched_at = excluded.fetched_at,\n\
              lang = excluded.lang,\n\
              geo_hints_json = excluded.geo_hints_json,\n\
@@ -1229,23 +1235,78 @@ fn write_documents(tx: &Transaction<'_>, docs: &[DocumentInput<'_>]) -> StoreRes
              normalized_json = excluded.normalized_json,\n\
              anchored_json = excluded.anchored_json",
     )?;
+    let mut existing =
+        tx.prepare("SELECT published_at, time_quality FROM documents WHERE doc_id = ?1")?;
     for doc in docs {
+        let mut normalized = doc.normalized.clone();
+        let mut anchored = doc.anchored.clone();
+        // 首见冻结：已存在行的发布时间与时间质量不随重抓改变，JSON 镜像也保持一致。
+        let prior: Option<(Option<String>, Option<String>)> = existing
+            .query_row(params![normalized.id.to_hex()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
+        if let Some((prior_published, prior_quality)) = prior {
+            normalized.published_at = prior_published.as_deref().and_then(parse_indexed_time);
+            normalized.time_quality = prior_quality
+                .as_deref()
+                .and_then(parse_time_quality)
+                .unwrap_or(normalized.time_quality);
+            anchored.doc.published_at = normalized.published_at;
+            anchored.doc.time_quality = normalized.time_quality;
+        }
+
         stmt.execute(params![
-            doc.normalized.id.to_hex(),
-            doc.normalized.source.as_str(),
-            doc.normalized.canonical_url,
-            doc.normalized.title,
-            doc.normalized.summary,
-            doc.normalized.published_at.map(precise_timestamp),
-            precise_timestamp(doc.normalized.fetched_at),
-            lang_slug(doc.normalized.lang),
-            to_canonical_json(&doc.normalized.geo_hints)?,
+            normalized.id.to_hex(),
+            normalized.source.as_str(),
+            normalized
+                .publisher
+                .as_ref()
+                .map(pinfall_types::PublisherId::as_str),
+            normalized.canonical_url,
+            normalized.title,
+            normalized.summary,
+            normalized.published_at.map(precise_timestamp),
+            time_quality_slug(normalized.time_quality),
+            precise_timestamp(normalized.fetched_at),
+            lang_slug(normalized.lang),
+            to_canonical_json(&normalized.geo_hints)?,
             to_canonical_json(doc.raw)?,
-            to_canonical_json(doc.normalized)?,
-            to_canonical_json(doc.anchored)?,
+            to_canonical_json(&normalized)?,
+            to_canonical_json(&anchored)?,
         ])?;
     }
     Ok(())
+}
+
+/// 读取既有行的时间必需值：新格式是 RFC3339，schema v1 旧行是整秒文本。
+fn parse_indexed_time(raw: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(raw)
+        .map(|at| at.with_timezone(&Utc))
+        .ok()
+        .or_else(|| {
+            raw.parse::<i64>()
+                .ok()
+                .and_then(|seconds| DateTime::from_timestamp(seconds, 0))
+        })
+}
+
+/// 稳定的时间质量字符串键。
+fn time_quality_slug(quality: TimeQuality) -> &'static str {
+    match quality {
+        TimeQuality::PreciselyPublished => "precisely_published",
+        TimeQuality::DayOnly => "day_only",
+        TimeQuality::BatchOnly => "batch_only",
+    }
+}
+
+fn parse_time_quality(raw: &str) -> Option<TimeQuality> {
+    match raw {
+        "precisely_published" => Some(TimeQuality::PreciselyPublished),
+        "day_only" => Some(TimeQuality::DayOnly),
+        "batch_only" => Some(TimeQuality::BatchOnly),
+        _ => None,
+    }
 }
 
 fn write_run_success(tx: &Transaction<'_>, run_id: i64, counts: RunCounts) -> StoreResult<()> {

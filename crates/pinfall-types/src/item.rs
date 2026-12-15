@@ -6,14 +6,30 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::ids::{DocId, PlaceId, SourceId};
+use crate::ids::{DocId, PlaceId, PublisherId, SourceId};
 use crate::lang::Lang;
+
+/// 发布时间质量：明确告知该时间是可精确到点的发布时刻，还是只有日期或批次。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeQuality {
+    /// 来源明确给出精确到秒的发布时间。
+    PreciselyPublished,
+    /// 来源只给出日期，时刻部分不可信。
+    DayOnly,
+    /// 只有批次时间（例如 GDELT 的 15 分钟批次），不是文章发布时间。
+    #[default]
+    BatchOnly,
+}
 
 /// 采集源返回的原始条目，未经规范化。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RawItem {
-    /// 来源标识。
+    /// 来源标识（采集通道，不是发布者域名）。
     pub source: SourceId,
+    /// 发布者域名；缺省时由规范化阶段回退到 URL host。
+    #[serde(default)]
+    pub publisher: Option<PublisherId>,
     /// 原始 URL，可能带跟踪参数。
     pub url: String,
     /// 原始标题。
@@ -22,6 +38,9 @@ pub struct RawItem {
     pub summary: Option<String>,
     /// 来源给出的发布时间（可能缺失）。
     pub published_at: Option<DateTime<Utc>>,
+    /// 发布时间的来源质量。
+    #[serde(default)]
+    pub time_quality: TimeQuality,
     /// 来源侧语言提示。
     pub lang_hint: Option<Lang>,
     /// 抓取时刻。
@@ -51,8 +70,11 @@ pub struct GeoHint {
 pub struct NormalizedDocument {
     /// 稳定标识，等于 `SHA256(canonical_url)` 前 16 字节。
     pub id: DocId,
-    /// 来源标识。
+    /// 来源标识（采集通道）。
     pub source: SourceId,
+    /// 发布者域名；规范化阶段保证新文档非空，旧库 legacy 行可能缺失。
+    #[serde(default)]
+    pub publisher: Option<PublisherId>,
     /// 规范化后的 URL。
     pub canonical_url: String,
     /// 规范化后的标题。
@@ -61,6 +83,9 @@ pub struct NormalizedDocument {
     pub summary: Option<String>,
     /// 发布时间，缺失即为 `None`，禁止用抓取时间冒充。
     pub published_at: Option<DateTime<Utc>>,
+    /// 发布时间的来源质量。
+    #[serde(default)]
+    pub time_quality: TimeQuality,
     /// 抓取时刻。
     pub fetched_at: DateTime<Utc>,
     /// 判定后的语言。
@@ -68,6 +93,15 @@ pub struct NormalizedDocument {
     /// 来源自带地理线索。
     #[serde(default)]
     pub geo_hints: Vec<GeoHint>,
+}
+
+impl NormalizedDocument {
+    /// 发布者；新文档直接给出，legacy 文档才回退到 URL host。
+    pub fn publisher_id(&self) -> Option<PublisherId> {
+        self.publisher
+            .clone()
+            .or_else(|| PublisherId::from_url_str(&self.canonical_url))
+    }
 }
 
 /// 标题指纹：小写化后的标题取 `SHA256` 前 16 字节。
@@ -78,13 +112,14 @@ pub fn title_fingerprint(title: &str) -> [u8; 16] {
     out
 }
 
-/// 增量去重器：URL 全局唯一，标题指纹仅在同一来源内部去重。
+/// 增量去重器：URL 全局唯一，标题指纹只在同一发布者内部去重。
 ///
-/// 跨来源保留同题通稿，避免抹掉独立来源扩散信号；每次规范化批次使用新实例。
+/// 跨发布者保留同题通稿，避免抹掉独立来源扩散信号；同一发布者通过多个采集通道
+/// 重复供稿时仍然合并。每次规范化批次使用新实例。
 #[derive(Debug, Default)]
 pub struct Deduper {
     urls: HashSet<DocId>,
-    titles: HashSet<(SourceId, [u8; 16])>,
+    titles: HashSet<(PublisherId, [u8; 16])>,
 }
 
 impl Deduper {
@@ -93,13 +128,17 @@ impl Deduper {
         Self::default()
     }
 
-    /// 判断该文档是否应当保留；返回 `false` 表示命中 URL 或同源标题重复。
+    /// 判断该文档是否应当保留；返回 `false` 表示命中 URL 或同发布者标题重复。
     pub fn accept(&mut self, doc: &NormalizedDocument) -> bool {
         if !self.urls.insert(doc.id) {
             return false;
         }
-        let key = (doc.source.clone(), title_fingerprint(&doc.title));
-        self.titles.insert(key)
+        let Some(publisher) = doc.publisher_id() else {
+            // 无法确定发布者时只保留 URL 全局去重，不猜测跨文档合并。
+            return true;
+        };
+        self.titles
+            .insert((publisher, title_fingerprint(&doc.title)))
     }
 
     /// 已经接受的文档数。

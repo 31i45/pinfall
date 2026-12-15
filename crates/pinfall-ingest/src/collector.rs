@@ -191,10 +191,12 @@ mod tests {
     fn item(url: &str, title: &str) -> RawItem {
         RawItem {
             source: SourceId::new("fixed.feed").expect("合法"),
+            publisher: None,
             url: url.to_owned(),
             title: title.to_owned(),
             summary: None,
             published_at: None,
+            time_quality: pinfall_types::TimeQuality::BatchOnly,
             lang_hint: None,
             fetched_at: Utc::now(),
             geo_hints: Vec::new(),

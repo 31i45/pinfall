@@ -53,10 +53,12 @@ fn doc(index: usize, title: &str) -> AnchoredDocument {
         doc: NormalizedDocument {
             id: DocId::from_url(&canonical_url),
             source: SourceId::new("golden.feed").expect("合法来源"),
+            publisher: None,
             canonical_url,
             title: title.to_owned(),
             summary: None,
             published_at: Some(at(10)),
+            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
             fetched_at: at(10),
             lang: Lang::Unknown,
             geo_hints: Vec::new(),

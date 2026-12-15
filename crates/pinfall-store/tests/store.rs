@@ -101,9 +101,133 @@ fn migrations_are_idempotent_and_reject_newer_databases() {
         Store::open(&db),
         Err(StoreError::UnsupportedSchema {
             found: 99,
-            supported: 1
+            supported: 2
         })
     ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn migration_adds_publisher_identity_columns_and_is_idempotent() {
+    use rusqlite::OptionalExtension as _;
+
+    let dir = temp_dir("migrate-v2");
+    let db = dir.join("pinfall.sqlite");
+    {
+        Store::open(&db).expect("首次打开会执行 v2 迁移");
+    }
+    Store::open(&db).expect("重复打开不得重复迁移");
+
+    let conn = rusqlite::Connection::open(&db).expect("直连数据库");
+    let version: u32 = conn
+        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+            row.get(0)
+        })
+        .expect("迁移版本");
+    assert_eq!(version, 2);
+    let columns: Vec<String> = {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(documents)")
+            .expect("读取列信息");
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .expect("列名");
+        rows.map(|row| row.expect("列行")).collect()
+    };
+    assert!(columns.contains(&"publisher_id".to_owned()), "{columns:?}");
+    assert!(columns.contains(&"time_quality".to_owned()), "{columns:?}");
+    let index: Option<String> = conn
+        .query_row(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'documents_by_publisher'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .expect("查询索引");
+    assert_eq!(index.as_deref(), Some("documents_by_publisher"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn document_published_at_is_frozen_on_first_seen() {
+    let dir = temp_dir("first-seen");
+    let db = dir.join("pinfall.sqlite");
+    let store = Store::open(&db).expect("打开存储");
+    let source = offline_source();
+    let first_at = Utc
+        .with_ymd_and_hms(2026, 12, 10, 8, 0, 0)
+        .single()
+        .expect("固定时刻");
+    let second_at = first_at + chrono::Duration::hours(3);
+
+    for at in [first_at, second_at] {
+        let document = coverage_document(&source, "https://example.com/frozen", at);
+        store
+            .save_documents(&[pinfall_store::DocumentInput {
+                raw: &document.0,
+                normalized: &document.1,
+                anchored: &document.2,
+            }])
+            .expect("写入文档");
+    }
+
+    let id = DocId::from_url("https://example.com/frozen");
+    let stored = store.document(&id).expect("读取").expect("文档存在");
+    assert_eq!(stored.normalized.published_at, Some(first_at));
+    assert_eq!(
+        stored.normalized.time_quality,
+        pinfall_types::TimeQuality::PreciselyPublished
+    );
+    let window = Window::new(
+        first_at,
+        first_at + chrono::Duration::hours(1),
+        Granularity::Custom,
+    )
+    .expect("窗口");
+    assert_eq!(
+        store.documents_in_window(&window).expect("窗口文档").len(),
+        1
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn legacy_documents_are_excluded_from_window_queries_but_remain_readable() {
+    let dir = temp_dir("legacy");
+    let db = dir.join("pinfall.sqlite");
+    let store = Store::open(&db).expect("打开存储");
+    let at = Utc
+        .with_ymd_and_hms(2026, 12, 10, 8, 0, 0)
+        .single()
+        .expect("固定时刻");
+    let mut document = coverage_document(&offline_source(), "https://example.com/legacy", at);
+    // 模拟迁移前的 legacy 行：没有 publisher_id。
+    document.1.publisher = None;
+    store
+        .save_documents(&[pinfall_store::DocumentInput {
+            raw: &document.0,
+            normalized: &document.1,
+            anchored: &document.2,
+        }])
+        .expect("写入 legacy 文档");
+
+    let window = Window::new(
+        at - chrono::Duration::hours(1),
+        at + chrono::Duration::hours(1),
+        Granularity::Custom,
+    )
+    .expect("窗口");
+    assert!(
+        store.documents_in_window(&window).expect("查询").is_empty(),
+        "legacy 行不得进入构建与基线"
+    );
+    assert!(
+        store
+            .document(&DocId::from_url("https://example.com/legacy"))
+            .expect("按 ID 读取")
+            .is_some(),
+        "legacy 行仍可按 ID 读取"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -441,20 +565,24 @@ fn documents_and_runs_roundtrip() {
         let normalized = NormalizedDocument {
             id: DocId::from_url(url),
             source: offline_source(),
+            publisher: pinfall_types::PublisherId::from_url_str(url),
             canonical_url: url.to_owned(),
             title: title.to_owned(),
             summary: None,
             published_at: Some(published_at),
+            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
             fetched_at: published_at,
             lang: Lang::En,
             geo_hints: Vec::new(),
         };
         let raw = RawItem {
             source: normalized.source.clone(),
+            publisher: normalized.publisher.clone(),
             url: url.to_owned(),
             title: title.to_owned(),
             summary: None,
             published_at: Some(published_at),
+            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
             lang_hint: Some(Lang::En),
             fetched_at: published_at,
             geo_hints: Vec::new(),
@@ -540,20 +668,24 @@ fn coverage_document(
     let normalized = NormalizedDocument {
         id: DocId::from_url(url),
         source: source.clone(),
+        publisher: pinfall_types::PublisherId::from_url_str(url),
         canonical_url: url.to_owned(),
         title: url.to_owned(),
         summary: None,
         published_at: Some(published_at),
+        time_quality: pinfall_types::TimeQuality::PreciselyPublished,
         fetched_at: published_at,
         lang: Lang::En,
         geo_hints: Vec::new(),
     };
     let raw = RawItem {
         source: source.clone(),
+        publisher: normalized.publisher.clone(),
         url: url.to_owned(),
         title: url.to_owned(),
         summary: None,
         published_at: Some(published_at),
+        time_quality: pinfall_types::TimeQuality::PreciselyPublished,
         lang_hint: Some(Lang::En),
         fetched_at: published_at,
         geo_hints: Vec::new(),
@@ -837,20 +969,24 @@ fn fractional_document_boundaries_are_not_truncated() {
         let normalized = NormalizedDocument {
             id: DocId::from_url(url),
             source: offline_source(),
+            publisher: pinfall_types::PublisherId::from_url_str(url),
             canonical_url: url.to_owned(),
             title: url.to_owned(),
             summary: None,
             published_at: Some(published_at),
+            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
             fetched_at: published_at,
             lang: Lang::En,
             geo_hints: Vec::new(),
         };
         let raw = RawItem {
             source: normalized.source.clone(),
+            publisher: normalized.publisher.clone(),
             url: url.to_owned(),
             title: normalized.title.clone(),
             summary: None,
             published_at: Some(published_at),
+            time_quality: pinfall_types::TimeQuality::PreciselyPublished,
             lang_hint: Some(Lang::En),
             fetched_at: published_at,
             geo_hints: Vec::new(),

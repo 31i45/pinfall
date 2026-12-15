@@ -1,6 +1,6 @@
 //! 原始条目 → 规范化文档：本 crate 的唯一「质量闸门」。
 
-use pinfall_types::{DocId, Lang, NormalizedDocument, RawItem, normalize_title};
+use pinfall_types::{DocId, Lang, NormalizedDocument, PublisherId, RawItem, normalize_title};
 
 use crate::error::{IngestError, Result};
 use crate::html::html_to_text;
@@ -51,14 +51,25 @@ pub fn normalize_item(item: RawItem, base: Option<&url::Url>) -> Result<Normaliz
 
     let lang = detect_lang(&title, summary.as_deref(), item.lang_hint);
     let id = DocId::from_url(&canonical_url);
+    // 发布者优先取来源显式给出的域名，缺失时回退到规范化 URL 的 host。
+    let publisher = item
+        .publisher
+        .clone()
+        .or_else(|| PublisherId::from_url_str(&canonical_url))
+        .ok_or_else(|| IngestError::MissingField {
+            field: "publisher",
+            context: canonical_url.clone(),
+        })?;
 
     Ok(NormalizedDocument {
         id,
         source: item.source,
+        publisher: Some(publisher),
         canonical_url,
         title,
         summary,
         published_at: item.published_at,
+        time_quality: item.time_quality,
         fetched_at: item.fetched_at,
         lang,
         geo_hints: item.geo_hints,
@@ -74,10 +85,12 @@ mod tests {
     fn raw_item(title: &str, url: &str) -> RawItem {
         RawItem {
             source: SourceId::new("test.feed").expect("合法"),
+            publisher: None,
             url: url.to_owned(),
             title: title.to_owned(),
             summary: None,
             published_at: None,
+            time_quality: pinfall_types::TimeQuality::BatchOnly,
             lang_hint: None,
             fetched_at: Utc::now(),
             geo_hints: Vec::new(),
@@ -123,5 +136,22 @@ mod tests {
         item.lang_hint = Some(Lang::Zh);
         let doc = normalize_item(item, None).expect("合法条目");
         assert_eq!(doc.lang, Lang::Zh);
+    }
+
+    #[test]
+    fn publisher_prefers_explicit_value_then_url_host() {
+        let mut item = raw_item("Tokyo quake", "https://www.News.Example/a");
+        let doc = normalize_item(item.clone(), None).expect("合法条目");
+        assert_eq!(
+            doc.publisher.as_ref().map(|publisher| publisher.as_str()),
+            Some("news.example")
+        );
+
+        item.publisher = Some(PublisherId::new("gdelt.example").expect("合法域名"));
+        let doc = normalize_item(item, None).expect("合法条目");
+        assert_eq!(
+            doc.publisher.as_ref().map(|publisher| publisher.as_str()),
+            Some("gdelt.example")
+        );
     }
 }

@@ -153,7 +153,8 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 |---|---|---|
 | 标题 | 主表**没有**标题列，部分记录在 `V2ExtrasXML` 里带 `<PAGE_TITLE>` | 有 `title` |
 | 地理线索 | `V2Locations`（含经纬度、要素类型） | 无 |
-| 时间 | `DATE`（UTC，`YYYYMMDDHHMMSS`） | `seendate` |
+| 时间 | `DATE`（UTC，`YYYYMMDDHHMMSS`，批次时间）；页面级精确时间在 `V2ExtrasXML` 的 `<PAGE_PRECISEPUBTIMESTAMP>` | `seendate` |
+| 发布者 | 第 3 列 `SourceCommonName`（域名） | 无 |
 | 摘要 | 无 | 无 |
 | 获取方式 | 15 分钟批次文件（zip/CSV），可离线回放 | 查询接口，按关键词/时间检索 |
 
@@ -162,6 +163,10 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 - **只用 GKG**，因为它能给出 `geo_hints`（S2 锚定的重要输入），且是稳定可回放的文件；
 - 标题一律取 `V2ExtrasXML` 的 `<PAGE_TITLE>`；**缺失即丢弃该记录**并计入
   `GkgSkips::no_title`，绝不拿 `THEMES`、`V2Persons` 拼一个假标题；
+- 发布者取**第 3 列 `SourceCommonName`** 并规范化为 `PublisherId`（小写域名、去 `www.`）；
+  该列为空或不是合法域名时保留 `None`，由 S1 规范化阶段回退到文章 URL 的 host；
+- 时间优先取 `V2ExtrasXML` 的 `<PAGE_PRECISEPUBTIMESTAMP>`（标记 `PreciselyPublished`），
+  缺失时回退批次 `DATE`（标记 `BatchOnly`）；批次 `DATE` 不是文章发布时间，不得据此宣称精确；
 - 实测抽样（`20261211090000.gkg.csv`，前 837 条）：`<PAGE_TITLE>` 命中 837/837，
   `V2Locations` 命中 657/837。夹具只保留前 6 条记录（其中 3 条带地理线索），
   因此自动测试断言的是「≥3 条带地理线索」而不是全命中；
