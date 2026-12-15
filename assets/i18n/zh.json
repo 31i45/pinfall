@@ -90,7 +90,7 @@
     "live_phase": "阶段：采集公开新闻源 → 生成热度快照",
     "live_elapsed": "已用 {n} 秒",
     "live_cancel": "取消",
-    "live_timeout": "采集超过 45 秒，已中止本次更新",
+    "live_timeout": "采集超过 60 秒，已中止本次更新",
     "live_interrupted": "采集进程意外结束",
     "live_failed_title": "实时新闻暂时不可用",
     "live_failed": "采集失败：{detail}",
@@ -106,6 +106,11 @@
     "effect_downgraded": "{effect} 已禁用：{reason}",
     "tray_restored": "托盘图标已恢复",
     "tray_restore_failed": "托盘图标仍不可用：{detail}",
-    "library_open_failed": "无法打开所选本地库：{detail}"
+    "library_open_failed": "无法打开所选本地库：{detail}",
+    "sources_available": "{ok}/{total} 源可用",
+    "sources_detail": "最近一次刷新的来源状态",
+    "source_failed": "失败：{detail}",
+    "source_timeout": "超时未完成",
+    "source_cancelled": "截止前未启动"
   }
 }

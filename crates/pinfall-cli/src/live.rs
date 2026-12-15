@@ -22,7 +22,8 @@ const DEFAULT_SOURCES: &str = include_str!("../../../fixtures/ingest/sources.exa
 /// 桌面默认采集配置：20 个可达 RSS，4 路并发、5 秒超时且不重试，避免启动被 GDELT 全天批次拖住。
 ///
 /// 预算：20 个源 / 4 路 = 5 批，每批最多 5 秒，加上全局 4 QPS 排队（19 × 250ms），
-/// 最坏约 30 秒，仍压在桌面 45 秒刷新预算内；采集层另有 45 秒全局截止兜底。
+/// 最坏约 30 秒，压在采集层 45 秒全局截止内；桌面父进程另有 60 秒 kill 兜底，
+/// 截止与 kill 之间留出构建 partial 并落库的窗口（见 `pinfall-app` 的 `refresh::BUDGET`）。
 const APP_SOURCES: &str = include_str!("../../../fixtures/ingest/sources.app.json");
 
 /// 从采集配置装配一条完整的线上流水线。
@@ -104,7 +105,7 @@ mod tests {
         assert!(!config.retry_once, "桌面默认不应重试不可达来源");
         assert_eq!(
             config.timeout_secs, 5,
-            "20 个源 × 5 秒、4 路并发必须压在桌面 45 秒刷新预算内"
+            "20 个源 × 5 秒、4 路并发必须压在 45 秒采集截止内（父进程 60 秒 kill 兜底）"
         );
         assert_eq!(config.concurrency, 4, "桌面预设 4 路并发");
         assert_eq!(config.deadline_secs, 45, "桌面预设 45 秒全局截止");

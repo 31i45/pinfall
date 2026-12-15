@@ -33,6 +33,7 @@ use crate::map_gpu::MapSurface;
 use crate::refresh::{RefreshScheduler, Trigger};
 use crate::settings::{LanguageSetting, MotionChoice, Settings};
 use crate::source::{DemoSource, FileSource, StoreSource};
+use crate::source_status::{self, SourceHealth};
 use crate::windows::select_window;
 
 const OUTER_MARGIN: i8 = 24;
@@ -574,6 +575,11 @@ pub struct PinfallApp {
     live_started: Instant,
     /// 实时库路径；刷新与重试始终写同一个库。
     live_db: Option<PathBuf>,
+    /// CLI 为当前快照写出的逐源状态（`<db>.sources.json`）。
+    ///
+    /// 桌面壳不解析子进程 stdout；文件缺失、损坏或对不上快照时保持 `None`，
+    /// 界面显示「未知」而不是猜一个数字。
+    source_report: Option<pinfall_cli::source_report::SourceReport>,
     /// 没有可用数据时的显式错误（加载层）。
     live_error: Option<String>,
     /// 刷新调度状态机；只有实时模式才有。
@@ -609,6 +615,8 @@ struct TopBarContext<'a> {
     settings_unsaved: Option<String>,
     /// 托盘不可用的持久标记文案（已填充原因），`None` 表示托盘正常。
     tray_problem: Option<String>,
+    /// 来源健康度：`Hidden` 表示不显示（演示数据/无报告/报告与快照不匹配）。
+    source_health: SourceHealth,
 }
 
 impl PinfallApp {
@@ -690,6 +698,10 @@ impl PinfallApp {
         let mut scheduler = None;
         let mut refresh = None;
         let mut live_loading = None;
+        // 只认与当前快照对得上的旁车文件：旧库、演示数据、首次启动都可能没有。
+        let source_report = live_db
+            .as_deref()
+            .and_then(pinfall_cli::source_report::SourceReport::load);
         if let Some(boot) = live_boot {
             scheduler = Some(RefreshScheduler::new(Utc::now()));
             if has_data {
@@ -747,6 +759,7 @@ impl PinfallApp {
             live_loading,
             live_started: now,
             live_db,
+            source_report,
             live_error: None,
             scheduler,
             refresh,
@@ -848,7 +861,10 @@ impl PinfallApp {
                 })
             });
         match loaded {
-            Ok(prepared) => self.adopt(prepared),
+            Ok(prepared) => {
+                self.adopt(prepared);
+                self.reload_source_report();
+            }
             Err(error) => {
                 let template = self.labels().status.live_failed.clone();
                 let detail =
@@ -907,7 +923,18 @@ impl PinfallApp {
             ..RunOptions::default()
         })?;
         self.adopt(prepared);
+        self.reload_source_report();
         Ok(())
+    }
+
+    /// 重新读取逐源状态旁车文件；没有库、文件缺失或损坏时清空。
+    ///
+    /// 报告与快照是否对得上由 [`source_status::classify`] 判定，这里只负责读。
+    fn reload_source_report(&mut self) {
+        self.source_report = self
+            .live_db
+            .as_deref()
+            .and_then(pinfall_cli::source_report::SourceReport::load);
     }
 
     /// 把一次采集结果写进调度状态机；没有调度器（演示/单库模式）时什么也不做。
@@ -1112,7 +1139,11 @@ impl PinfallApp {
             demo: true,
             ..RunOptions::default()
         }) {
-            Ok(prepared) => self.adopt(prepared),
+            Ok(prepared) => {
+                self.adopt(prepared);
+                // 演示数据没有采集过程：清掉上一次实时采集留下的状态，避免显示别人的 N/M。
+                self.source_report = None;
+            }
             Err(error) => {
                 let template = self.labels().status.live_failed.clone();
                 let detail = error.to_string();
@@ -1426,6 +1457,7 @@ impl PinfallApp {
                 self.scheduler = None;
                 self.live_db = Some(path);
                 self.adopt(prepared);
+                self.reload_source_report();
             }
             Err(error) => self.report_library_error(&error.to_string()),
         }
@@ -1583,6 +1615,11 @@ impl PinfallApp {
                 motion: self.settings.motion.reduced,
                 settings_unsaved,
                 tray_problem: self.tray_error.clone(),
+                source_health: source_status::classify(
+                    self.source_report.as_ref(),
+                    self.demo,
+                    self.stored_at,
+                ),
             },
         )
     }
@@ -1630,6 +1667,20 @@ impl PinfallApp {
                         );
                         ui.add_space(4.0);
                         freshness_badge(ui, bar.freshness.freshness, theme, labels);
+                        // 「N/M 源可用」：来源不是全成功才用警示色，全部成功时和新鲜度
+                        // 同一个弱化层级，不喧宾夺主；非成功来源的名字与原因在悬浮里。
+                        if let Some(text) = bar.source_health.badge(labels) {
+                            ui.add_space(6.0);
+                            let tone = match bar.source_health {
+                                SourceHealth::Degraded { .. } => color(theme.palette.heat_high),
+                                _ => color(theme.palette.text_muted),
+                            };
+                            let response =
+                                ui.label(RichText::new(text).font(caption_font(theme)).color(tone));
+                            if let Some(detail) = bar.source_health.tooltip(labels) {
+                                response.on_hover_text(detail);
+                            }
+                        }
                         // 设置写盘失败、托盘不可用都必须是持久可见的状态，而不是闪一次提示。
                         let warnings: Vec<&str> = [&bar.settings_unsaved, &bar.tray_problem]
                             .into_iter()
@@ -3041,64 +3092,81 @@ mod tests {
         let theme = Theme::embedded().expect("主题资源");
         let sample = source::sample_field().expect("内嵌样例");
 
+        // 三种来源健康度都要画得下：隐藏、全成功、部分失败（带 ⚠ 前缀）。
+        let healths = [
+            SourceHealth::Hidden,
+            SourceHealth::AllOk { total: 20 },
+            SourceHealth::Degraded {
+                ok: 17,
+                total: 20,
+                problems: vec![crate::source_status::SourceProblem {
+                    source: "bbc.world".to_owned(),
+                    state: pinfall_cli::source_report::SourceState::Failed,
+                    detail: Some("connect timeout".to_owned()),
+                }],
+            },
+        ];
         for language in [Language::En, Language::Zh] {
             let i18n = I18n::embedded(language).expect("文案资源");
             let labels = i18n.labels();
             for width in [760.0_f32, 900.0, 1084.0, 1440.0] {
-                let ctx = egui::Context::default();
-                // 生产默认是中文；没有中文字体时跳过中文用例，避免用豆腐块宽度充当证据。
-                if language == Language::Zh && !crate::fonts::install(&ctx) {
-                    continue;
+                for health in &healths {
+                    let ctx = egui::Context::default();
+                    // 生产默认是中文；没有中文字体时跳过中文用例，避免用豆腐块宽度充当证据。
+                    if language == Language::Zh && !crate::fonts::install(&ctx) {
+                        continue;
+                    }
+                    let mut painted = egui::Rect::NOTHING;
+                    let mut output = ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(width, 600.0),
+                            )),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            // 与生产代码同一层结构：顶栏放在 top panel 里，只让宽度随窗口变化。
+                            Panel::top("pinfall_top_bar")
+                                .frame(
+                                    Frame::new()
+                                        .fill(Color32::TRANSPARENT)
+                                        .inner_margin(Margin::symmetric(OUTER_MARGIN, 14)),
+                                )
+                                .show(ui, |ui| {
+                                    let bar = TopBarContext {
+                                        theme: &theme,
+                                        labels,
+                                        window: &sample.window,
+                                        freshness: freshness::classify(
+                                            Utc::now(),
+                                            &sample.window,
+                                            None,
+                                            false,
+                                        ),
+                                        language,
+                                        float_open: false,
+                                        float_click_through: false,
+                                        can_refresh: true,
+                                        has_tray: true,
+                                        motion: MotionChoice::Auto,
+                                        settings_unsaved: None,
+                                        tray_problem: None,
+                                        source_health: health.clone(),
+                                    };
+                                    let _ = PinfallApp::top_bar_ui(ui, &bar);
+                                    painted = ui.min_rect();
+                                });
+                        },
+                    );
+                    // 离屏测试没有渲染后端，纹理增量必须显式丢弃。
+                    output.textures_delta.clear();
+                    assert!(
+                        painted.right() <= width + 1.0,
+                        "language={language:?} width={width} health={health:?} 顶栏画到 {:.1} px，超出窗口",
+                        painted.right()
+                    );
                 }
-                let mut painted = egui::Rect::NOTHING;
-                let mut output = ctx.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(width, 600.0),
-                        )),
-                        ..Default::default()
-                    },
-                    |ui| {
-                        // 与生产代码同一层结构：顶栏放在 top panel 里，只让宽度随窗口变化。
-                        Panel::top("pinfall_top_bar")
-                            .frame(
-                                Frame::new()
-                                    .fill(Color32::TRANSPARENT)
-                                    .inner_margin(Margin::symmetric(OUTER_MARGIN, 14)),
-                            )
-                            .show(ui, |ui| {
-                                let bar = TopBarContext {
-                                    theme: &theme,
-                                    labels,
-                                    window: &sample.window,
-                                    freshness: freshness::classify(
-                                        Utc::now(),
-                                        &sample.window,
-                                        None,
-                                        false,
-                                    ),
-                                    language,
-                                    float_open: false,
-                                    float_click_through: false,
-                                    can_refresh: true,
-                                    has_tray: true,
-                                    motion: MotionChoice::Auto,
-                                    settings_unsaved: None,
-                                    tray_problem: None,
-                                };
-                                let _ = PinfallApp::top_bar_ui(ui, &bar);
-                                painted = ui.min_rect();
-                            });
-                    },
-                );
-                // 离屏测试没有渲染后端，纹理增量必须显式丢弃。
-                output.textures_delta.clear();
-                assert!(
-                    painted.right() <= width + 1.0,
-                    "language={language:?} width={width} 顶栏画到 {:.1} px，超出窗口",
-                    painted.right()
-                );
             }
         }
     }

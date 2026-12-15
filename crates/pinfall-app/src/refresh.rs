@@ -21,7 +21,12 @@ pub const BACKOFF: [Duration; 3] = [
     Duration::minutes(30),
 ];
 /// 单次采集的总预算（与 `Instant::elapsed` 同单位，交给子进程轮询使用）。
-pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(45);
+///
+/// 父进程预算必须**大于**采集层的 `deadline_secs`（app 预设 45 秒）：父进程 kill 是
+/// 最后一道兜底，采集层截止才是正常路径。两者取同一个值时，「截止 → 构建 partial →
+/// 落库」与 kill 同刻竞争，partial 快照基本落不了盘；留 15 秒窗口就是为了让
+/// 45 秒截止之后仍有一次完整的构建与写库机会。
+pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// 本次刷新的触发原因。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,8 +251,20 @@ mod tests {
     }
 
     #[test]
-    fn budget_is_forty_five_seconds_and_period_is_an_hour() {
-        assert_eq!(BUDGET, std::time::Duration::from_secs(45));
+    fn budget_leaves_a_window_after_the_collect_deadline() {
+        // 采集层 app 预设的 `deadline_secs` 是 45 秒；父进程必须更晚一档，
+        // 否则「截止 → partial 构建 → 落库」和 kill 同刻竞争。
+        const COLLECT_DEADLINE_SECS: u64 = 45;
+        assert_eq!(BUDGET, std::time::Duration::from_secs(60));
+        assert_eq!(
+            BUDGET.as_secs() - COLLECT_DEADLINE_SECS,
+            15,
+            "截止后必须留出 ≥10 秒的构建与落库窗口"
+        );
+    }
+
+    #[test]
+    fn period_and_floor_are_unchanged() {
         assert_eq!(PERIOD, Duration::minutes(60));
         assert_eq!(MANUAL_MIN_INTERVAL, Duration::minutes(30));
         assert_eq!(COMPENSATE_AFTER, Duration::minutes(75));

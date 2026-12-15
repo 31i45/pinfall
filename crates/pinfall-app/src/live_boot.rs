@@ -3,7 +3,8 @@
 //! 桌面壳不直接实现采集；它用 `--internal-cli` **重新执行自身**，把当前日窗口写进
 //! `%LOCALAPPDATA%\Pinfall\pinfall-live.sqlite`（发布包只有一个 exe，CLI 由同一进程的
 //! 参数分派提供）。构建在后台线程里进行：有快照时界面先出图再刷新，没有快照时才显示
-//! 加载层。采集进程可取消、有 45 秒总预算；失败绝不退回演示数据。
+//! 加载层。采集进程可取消、父进程有 60 秒总预算（采集层自己 45 秒截止，见
+//! [`crate::refresh::BUDGET`]）；失败绝不退回演示数据。
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

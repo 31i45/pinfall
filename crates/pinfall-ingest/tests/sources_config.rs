@@ -153,7 +153,7 @@ fn app_config_is_a_fast_rss_only_subset() {
     assert!(!config.retry_once, "桌面默认不应重试不可达来源");
     assert_eq!(
         config.timeout_secs, 5,
-        "20 个源 × 5 秒、4 路并发必须压在 45 秒刷新预算内"
+        "20 个源 × 5 秒、4 路并发必须压在 45 秒采集截止内（桌面父进程另有 60 秒 kill 兜底）"
     );
     assert_eq!(config.concurrency, 4, "桌面预设 4 路并发");
     assert_eq!(config.deadline_secs, 45, "桌面预设 45 秒全局截止");

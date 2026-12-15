@@ -17,6 +17,7 @@ mod grid_asset;
 mod live_boot;
 mod map_gpu;
 mod refresh;
+mod source_status;
 mod windows;
 
 pub use app::{PinfallApp, RunOptions, run};

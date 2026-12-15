@@ -10,6 +10,7 @@
 pub mod export;
 pub mod live;
 pub mod logging;
+pub mod source_report;
 pub mod window;
 
 use std::collections::BTreeSet;
@@ -130,7 +131,8 @@ pub enum SourcePreset {
     /// 完整内置清单：42 个 RSS + GDELT GKG（共 43 个），10 秒超时、8 路并发、
     /// `deadline_secs=600`、不重试、单源失败不中止；按日窗口会下载当天全部批次。
     Full,
-    /// 桌面默认：20 个 RSS，5 秒超时、4 路并发、45 秒全局截止、不重试、不含 GDELT。
+    /// 桌面默认：20 个 RSS，5 秒超时、4 路并发、45 秒采集截止、不重试、不含 GDELT。
+    /// （桌面父进程另有 60 秒 kill 兜底，见 `pinfall-app` 的 `refresh::BUDGET`。）
     App,
 }
 
@@ -497,6 +499,38 @@ fn run_build(db: &Path, args: BuildArgs) -> Result<(), CliError> {
         snapshot.digest
     );
     print_source_summary(&output.source_statuses);
+    // 桌面壳不解析上面的文本输出：把同一份逐源状态写成 `<db>.sources.json` 旁车文件。
+    // 只有线上构建才写——离线夹具的来源状态描述不了桌面正在看的那个库。
+    if args.offline.live {
+        write_source_report(&store, db, &output)?;
+    }
+    Ok(())
+}
+
+/// 把本轮逐源状态写进机读旁车文件（`<db>.sources.json`）。
+///
+/// 写失败只告警：快照已经落库，不能因为一个给界面看的旁车文件把成功构建变成失败。
+/// 桌面壳读不到文件时显示「未知」而不是猜一个数字。
+fn write_source_report(
+    store: &Store,
+    db: &Path,
+    output: &pinfall_pipeline::BuildOutput,
+) -> Result<(), CliError> {
+    let stored_at = store.stored_at(&output.window)?;
+    let report = source_report::SourceReport::from_statuses(
+        &output.source_statuses,
+        &output.window,
+        stored_at,
+        Utc::now(),
+    );
+    match report.write_to(db) {
+        Ok(path) => tracing::info!(path = %path.display(), "来源状态已写出"),
+        Err(error) => tracing::warn!(
+            error = %error,
+            path = %source_report::SourceReport::path_for(db).display(),
+            "来源状态旁车文件写出失败，界面将显示未知"
+        ),
+    }
     Ok(())
 }
 

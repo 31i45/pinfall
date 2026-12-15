@@ -333,6 +333,16 @@ pub struct StatusLabels {
     pub tray_restore_failed: String,
     /// 本地库读取失败模板，含 `{detail}`。
     pub library_open_failed: String,
+    /// 「N/M 源可用」模板，含 `{ok}` 与 `{total}`。
+    pub sources_available: String,
+    /// 来源状态浮层标题：说明数字来自最近一次刷新。
+    pub sources_detail: String,
+    /// 失败来源模板，含 `{detail}`。
+    pub source_failed: String,
+    /// 超时未返回的来源。
+    pub source_timeout: String,
+    /// 截止前未被启动的来源。
+    pub source_cancelled: String,
 }
 
 impl Labels {

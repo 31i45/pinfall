@@ -118,6 +118,12 @@ partial 逐源跳过并记录状态，**不作为移除源的理由**；反过�
   20 / 4 = 5 批 × 5 秒 = 25 秒网络上限，叠加全局 4 QPS 的 4.75 秒排队，**约 30 秒**，
   留约 15 秒给锚定/关键词/热度/落库；full 是 43 源、8 路、10 秒超时、2 QPS，
   RSS 部分约 60–80 秒，GDELT 单源 4–6 分钟，由 `deadline_secs=600` 兜底；
+- **M6.3 把父进程与采集层的两道时限错开**：父进程 `refresh::BUDGET` = **60 秒**
+  （kill 兜底），采集层 `sources.app.json` 的 `deadline_secs` = **45 秒**（正常路径）。
+  45 秒截止到点后仍有 ≥15 秒完成「停止未完成源 → partial 构建 → 落库」；
+  两者取同一个值时 partial 快照几乎落不了盘，见 §8 第 9 条。
+  这段窗口是**时间预算上的余量**，不是「45 秒一定够」的承诺：网络更慢时结果是
+  父进程 60 秒 kill，本轮不写盘，界面保留上一张图并给出失败提示。
 - **这不是「全球覆盖」**：内置清单只保证「列出的都能合规访问」，不保证「覆盖了主流媒体
   或每个地区」。要扩展覆盖，请按 §2.2 的候选表逐条实测后再加，并把结果回写本表。
 
@@ -141,7 +147,8 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
 - **当前环境不可达的来源全部保留在清单里**（原则：源的重要性第一，可达性只描述当前
   环境健康状态，不构成增删依据）：BBC / Guardian / Al Jazeera 在 app + full，DW / NYT 在 full。
   运行期由 partial 逐源跳过，并把 `failed` / `timeout` / `cancelled` 记进
-  `BuildOutput::source_statuses` 与 CLI 的 `sources=` 汇总行；
+  `BuildOutput::source_statuses`、CLI 的 `sources=` 汇总行，以及桌面壳读取的
+  `<db>.sources.json` 旁车文件（§8 第 10 条）；
 - 它们没有夹具，也不参与离线回放测试；换到可达网络后按 §7.3 复测并回填 §2 的健康状态即可；
 - **被夹具覆盖并纳入离线自动测试**的只有人民网 RSS、阮一峰 Atom 与 GDELT GKG；
   其余 40 个来源只有联网验收证据或来源审计记录，没有夹具，不参与回放测试；
@@ -196,7 +203,7 @@ Pinfall 只保存元数据（标题、摘要、链接、时间），不抓正文
    **正文**付费，但 RSS 本身公开；Pinfall 只取元数据（标题、链接、时间），不抓正文。
 2. 每个请求携带明确身份 `User-Agent`（配置项 `user_agent`），不伪装浏览器。
 3. 限速与并发：完整清单 `per_domain_qps=0.5` / `global_qps=2.0`、8 路并发、10 秒超时；
-   桌面 `app` 预设为 `1.0` / `4.0`、4 路并发、5 秒超时（20 个源，必须压在 45 秒预算内）。
+   桌面 `app` 预设为 `1.0` / `4.0`、4 路并发、5 秒超时（20 个源，必须压在 45 秒采集截止内）。
    两者都远低于人工浏览的压力。
 4. 只保存**元数据**（标题、摘要、链接、时间），不抓取正文，不做转载与再分发。
 5. GDELT 数据按其公开说明使用。运行时完整响应只在内存中解析，不自动写入 `data/cache/`；
@@ -432,6 +439,15 @@ cargo test -p pinfall-ingest --locked
 以及 `pinfall-ingest` 的 `concurrent_reservations_never_collide` /
 `throttled_transport_does_not_hold_the_lock_while_waiting`。
 
+「N/M 源可用」的显示规则在 `crates/pinfall-app/src/source_status.rs`：
+`demo_never_shows_a_source_count`（演示数据不显示）、
+`missing_report_or_missing_snapshot_is_hidden`（无文件/对不上快照时隐藏）、
+`all_sources_ok_stays_quiet`（全部成功不抢注意力）、
+`partial_failure_lists_every_problem_source`（逐源列出失败/超时/未启动）；
+旁车文件的路径、原子写、损坏回落与计数在 `crates/pinfall-cli/src/source_report.rs`；
+60 秒父预算与 45 秒采集截止的差值在 `crates/pinfall-app/src/refresh.rs` 的
+`budget_leaves_a_window_after_the_collect_deadline`。
+
 回放缺路由是硬错误（`IngestError::MissingReplay`），不会自动回落到真实网络。
 
 ### 7.3 联网验收
@@ -539,16 +555,29 @@ cargo test -p pinfall-pipeline build_and_store_supplies_keyword_baseline_documen
 8. **超时是按预设而非按源分档**：`timeout_secs` 是整份配置的单一值。M6.2 把 full 从 5 秒
    抬到 10 秒（GDELT 的 15 分钟 zip 比 RSS 大得多），app 仍是 5 秒。按源分档超时需要 schema
    扩展，未做；当前用 `deadline_secs` 兜底整轮时间。
-9. **桌面 45 秒预算是整段子进程，且与采集层截止重合**：`pinfall-app` 的 `refresh::BUDGET`
-   是 45 秒，子进程由父进程 kill；采集层 `deadline_secs=45` 也从采集开始计时。两者
-   完全重合意味着「采集层截止 → 构建 partial → 落库」的实际窗口只剩毫秒级，父进程的
-   kill 通常先到。**当前生效的是父进程 kill**；要让 partial 真正落库，需要把
-   `deadline_secs` 调到 40 秒左右或把父预算抬到 60 秒，属于 M6.3 的取舍，本轮按任务
-   规定写 45 秒，不擅自改。
-10. **app 还没有「N/M 源可用」**：每源状态已经在 `BuildOutput::source_statuses` 里，CLI 也会
-    打印 `sources=... ok=... failed=... timeout=... cancelled=...`；但桌面壳只读库里的快照，
-    不解析子进程 stdout，本轮**没有**在界面上显示可用源数，明确留到 M6.3（需要把汇总写进
-    库或状态文件），不伪造。
+9. **父进程预算与采集层截止已错开（M6.3）**：`pinfall-app` 的 `refresh::BUDGET` 是
+   **60 秒**（父进程 kill 兜底），采集层 `sources.app.json` 的 `deadline_secs` 是
+   **45 秒**（正常路径）。M6.2 之前两者都是 45 秒，完全重合意味着「采集层截止 →
+   构建 partial → 落库」只剩毫秒级窗口，父进程的 kill 通常先到、partial 快照落不了盘。
+   现在 45 秒截止后仍有 ≥15 秒完成停止未完成源 + partial 构建 + 落库；
+   `crates/pinfall-app/src/refresh.rs` 的 `budget_leaves_a_window_after_the_collect_deadline`
+   与 `assets/i18n/*.json` 的超时文案（「采集超过 60 秒」）一起锁住这个差值。
+   仍未验证：真实慢网络下 15 秒是否足够完成构建与写库（本沙箱只有 TEST-NET 的
+   全失败场景，构建输入为空，不能代表真实语料的最坏构建耗时）。
+10. **桌面端的「N/M 源可用」已接上结构化旁车文件（M6.3）**：`build --live` 成功后，
+    CLI 把 `BuildOutput::source_statuses` 写成 `<db>.sources.json`
+    （`crates/pinfall-cli/src/source_report.rs`：`schema`、`written_at`、`window`、
+    `stored_at_unix`、`total/ok/failed/timeout/cancelled` 与逐源 `id/state/detail`）。
+    **桌面壳不解析子进程 stdout，也不解析人类日志**。
+    显示规则（`crates/pinfall-app/src/source_status.rs`）：顶栏显示 `N/M 源可用`；
+    全部成功时与新鲜度徽标同一弱化层级（不喧宾夺主），有失败/超时/未启动时加 `⚠`
+    并用热度高色，悬浮列出每个非成功来源的名字与原因；`--demo`、没有本地库、
+    旁车文件缺失/损坏、或文件的 `stored_at_unix` 与库里当前快照的写入时刻不一致时
+    **不显示任何数字**（既不显示「全部可用」，也不显示 `0/M`）。
+    `N/M` 描述的是**最近一次成功写入的刷新**，不是对未来的承诺，也不等于
+    `HeatCell.independent_sources`（后者是快照内每格的独立来源数）。
+    未验证：Windows 真机上的顶栏视觉（本沙箱只有 Linux 离屏布局断言，视觉基线仍属
+    backlog 第 18 项）。
 11. **并发与截止的实测只有 mock/不可路由地址**：2026-12-15 在 Linux（Rust 1.99.1，
     `pinfall-cli build --window day --live --sources <TEST-NET 版配置>`）上把全部来源换成
     `192.0.2.0/24` 不可路由地址（每次请求约 5 秒后 EOF，不是完整的 10 秒超时）：
