@@ -30,9 +30,6 @@ pub enum AppError {
     /// 本地库打开或读取失败。
     #[error(transparent)]
     Store(#[from] pinfall_store::StoreError),
-    /// 导出失败；必须带来源库路径，便于用户判断读的是哪个库。
-    #[error("export failed for {store}: {detail}")]
-    Export { store: String, detail: String },
     /// 本地库存在但没有任何快照。
     #[error("local store has no snapshot: {0}")]
     EmptyStore(String),

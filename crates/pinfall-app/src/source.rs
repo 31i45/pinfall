@@ -1,47 +1,18 @@
 //! 数据源：演示源、文件源与本地库源。
 //!
-//! 三者都实现 [`HeatFieldSource`]（窗口快照）；只有本地库源额外实现
-//! [`LibrarySource`]（两窗口对比，直接复用 `pinfall_store::WindowDiff` 的结果结构）。
-//! 演示源只对样例窗口返回真实数据；其他窗口返回合法空场，并在界面明确提示，
-//! 不伪造热度。
+//! 三者都实现 [`HeatFieldSource`]（窗口快照）；桌面端只观看一个窗口，因此对比与
+//! 导出能力不再进入 app，留在 CLI 与 `pinfall-store`。演示源只对样例窗口返回真实
+//! 数据；其他窗口返回合法空场，并在界面明确提示，不伪造热度。
 
 use std::path::{Path, PathBuf};
 
 use chrono::{Duration, Utc};
-use pinfall_export::ExportFormat;
-use pinfall_store::{Store, WindowDiff};
-use pinfall_types::{Granularity, GridAsset, HeatField, HeatFieldSource, Window, WindowCoverage};
+use pinfall_store::Store;
+use pinfall_types::{Granularity, HeatField, HeatFieldSource, Window, WindowCoverage};
 
 use crate::error::AppError;
 
 const SAMPLE_JSON: &str = include_str!("../../../fixtures/heatfield.v3.sample.json");
-
-/// 本地库能力：两窗口对比与导出。
-///
-/// 只有本地库能回答「两个已保存窗口之间谁新增、谁消失、谁升温」，也只有本地库能给出
-/// 快照摘要、来源贡献与点阵资产；演示源与单文件快照没有历史窗口与库内元信息，
-/// 因此不实现它，界面据此显式禁用对比与导出入口。
-pub trait LibrarySource: Send + Sync {
-    /// 两个已保存窗口之间的差异，每类最多 `top_k` 条。
-    fn window_diff(
-        &self,
-        before: &Window,
-        after: &Window,
-        top_k: usize,
-    ) -> Result<WindowDiff, AppError>;
-
-    /// 按 `format` 导出 `window` 到 `path`，返回实际写入路径。
-    ///
-    /// 导出算法全部在 `pinfall-export`，这里只负责用私有只读副本打开库并把
-    /// 点阵资产传进去；UI 不复制统计或渲染逻辑。
-    fn export(
-        &self,
-        window: &Window,
-        format: ExportFormat,
-        path: &Path,
-        grid: Option<&GridAsset>,
-    ) -> Result<PathBuf, AppError>;
-}
 
 /// 嵌入的样例热度场。
 pub fn sample_field() -> Result<HeatField, AppError> {
@@ -250,41 +221,6 @@ impl HeatFieldSource for StoreSource {
             }
         };
         Ok((field, coverage))
-    }
-}
-
-impl LibrarySource for StoreSource {
-    fn window_diff(
-        &self,
-        before: &Window,
-        after: &Window,
-        top_k: usize,
-    ) -> Result<WindowDiff, AppError> {
-        // 与快照读取同样走私有只读副本：不把源库/WAL 交给 SQLite，失败也不会重建库文件。
-        let store = self.open_private_copy()?;
-        store.window_diff(before, after, top_k).map_err(|error| {
-            AppError::Types(pinfall_types::Error::InvalidConfig(format!(
-                "{}: {error}",
-                self.path.display()
-            )))
-        })
-    }
-
-    fn export(
-        &self,
-        window: &Window,
-        format: ExportFormat,
-        path: &Path,
-        grid: Option<&GridAsset>,
-    ) -> Result<PathBuf, AppError> {
-        // 同样走私有只读副本：导出期间外部构建不会把源库/WAL 交给 SQLite。
-        let store = self.open_private_copy()?;
-        pinfall_export::export_store(&store, window, format, path, grid).map_err(|error| {
-            AppError::Export {
-                store: self.path.display().to_string(),
-                detail: error.to_string(),
-            }
-        })
     }
 }
 
@@ -599,54 +535,6 @@ mod tests {
     }
 
     #[test]
-    fn store_source_window_diff_reports_removed_places() {
-        let path = temp_db("window-diff");
-        let sample = sample_field().expect("样例数据");
-        let config_hash = current_config_hash();
-        let mut before_field = sample.clone();
-        before_field.window =
-            Window::ending_at(sample.window.end_utc - Duration::days(1), Granularity::Day)
-                .expect("合法前窗口");
-        write_snapshot(&path, &before_field, config_hash.clone());
-        let mut after_field = sample.clone();
-        after_field.cells.truncate(1);
-        write_snapshot(&path, &after_field, config_hash);
-        let source = StoreSource::open(&path).expect("库源");
-
-        let diff = source
-            .window_diff(&before_field.window, &after_field.window, 10)
-            .expect("两窗口差异可读");
-        assert_eq!(diff.before, before_field.window);
-        assert_eq!(diff.after, after_field.window);
-        assert_eq!(diff.top_k, 10);
-        assert!(diff.added.is_empty(), "后窗口是前窗口的子集，没有新增");
-        assert!(!diff.removed.is_empty(), "被截掉的地点必须出现在消失列表");
-        assert!(diff.removed.len() <= 10);
-        assert!(
-            diff.removed
-                .iter()
-                .all(|delta| delta.heat_before.is_some() && delta.heat_after.is_none())
-        );
-        cleanup(&path);
-    }
-
-    #[test]
-    fn store_source_window_diff_failure_reports_path() {
-        let path = temp_db("window-diff-missing");
-        let field = sample_field().expect("样例数据");
-        write_snapshot(&path, &field, current_config_hash());
-        let source = StoreSource::open(&path).expect("库源");
-        std::fs::remove_file(&path).expect("删除来源数据库");
-
-        let error = source
-            .window_diff(&field.window, &field.window, 10)
-            .expect_err("删库后对比必须显式报错");
-        assert!(error.to_string().contains(&path.display().to_string()));
-        assert!(!path.exists(), "对比读取不得重建被删除的数据库");
-        cleanup(&path);
-    }
-
-    #[test]
     fn missing_store_does_not_create_a_file() {
         let path = temp_db("missing");
         let _ = std::fs::remove_file(&path);
@@ -672,43 +560,5 @@ mod tests {
         }
 
         let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn store_source_exports_a_saved_snapshot() {
-        let path = temp_db("export");
-        let field = sample_field().expect("样例数据");
-        write_snapshot(&path, &field, current_config_hash());
-        let source = StoreSource::open(&path).expect("库源");
-        let target = path.parent().expect("库目录").join("pinfall-export.csv");
-
-        let written = source
-            .export(&field.window, ExportFormat::Csv, &target, None)
-            .expect("导出 CSV");
-        assert_eq!(written, target);
-        let text = std::fs::read_to_string(&target).expect("读取导出文件");
-        assert!(text.starts_with("place_kind,place_id,name_en"), "{text}");
-        cleanup(&path);
-    }
-
-    #[test]
-    fn store_source_export_failure_reports_path_and_writes_nothing() {
-        let path = temp_db("export-missing");
-        let field = sample_field().expect("样例数据");
-        write_snapshot(&path, &field, current_config_hash());
-        let source = StoreSource::open(&path).expect("库源");
-        let target = path.parent().expect("库目录").join("should-not-exist.json");
-        std::fs::remove_file(&path).expect("删除来源数据库");
-
-        let error = source
-            .export(&field.window, ExportFormat::Heatfield, &target, None)
-            .expect_err("删库后导出必须显式报错");
-        assert!(
-            error.to_string().contains(&path.display().to_string()),
-            "导出错误必须带库路径：{error}"
-        );
-        assert!(!target.exists(), "导出失败不得留下文件");
-        assert!(!path.exists(), "导出失败不得重建被删除的数据库");
-        cleanup(&path);
     }
 }

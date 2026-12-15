@@ -6,7 +6,6 @@
 use serde::Deserialize;
 
 use pinfall_platform::{EffectKind, UnavailableReason};
-use pinfall_types::{HotState, Trend};
 
 const ZH_JSON: &str = include_str!("../../../assets/i18n/zh.json");
 const EN_JSON: &str = include_str!("../../../assets/i18n/en.json");
@@ -56,18 +55,16 @@ pub enum I18nError {
 pub struct Labels {
     /// 应用名称。
     pub app: AppLabels,
-    /// 时间控制。
+    /// 窗口范围。
     pub time: TimeLabels,
     /// 图例。
     pub legend: LegendLabels,
     /// 统计与空状态。
     pub stats: StatsLabels,
+    /// 数据新鲜度徽标。
+    pub freshness: FreshnessLabels,
     /// 悬停浮现。
     pub hover: HoverLabels,
-    /// 趋势。
-    pub trend: TrendLabels,
-    /// 热点状态。
-    pub state: StateLabels,
     /// 检查器。
     pub inspector: InspectorLabels,
     /// 托盘。
@@ -80,10 +77,6 @@ pub struct Labels {
     pub menu: MenuLabels,
     /// 桌面浮窗。
     pub float: FloatLabels,
-    /// 窗口对比。
-    pub diff: DiffLabels,
-    /// 导出。
-    pub export: ExportLabels,
     /// 状态与错误提示。
     pub status: StatusLabels,
 }
@@ -96,24 +89,10 @@ pub struct AppLabels {
     pub title: String,
 }
 
-/// 时间控制文案。
+/// 窗口范围文案。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimeLabels {
-    /// 日。
-    pub day: String,
-    /// 周。
-    pub week: String,
-    /// 月。
-    pub month: String,
-    /// 上一个窗口（提示）。
-    pub prev: String,
-    /// 下一个窗口（提示）。
-    pub next: String,
-    /// 开始回放（提示）。
-    pub play: String,
-    /// 暂停回放（提示）。
-    pub pause: String,
     /// 窗口范围模板，含 `{start}` 与 `{end}`。
     pub range: String,
 }
@@ -144,16 +123,20 @@ pub struct StatsLabels {
     pub empty_window: String,
     /// 演示数据覆盖范围提示。
     pub demo_notice: String,
-    /// 真实数据来源与生成时间模板，含 `{time}` 与 `{origin}`。
-    pub data_as_of: String,
-    /// 示例地图提示。
-    pub sample_grid: String,
-    /// 覆盖完整模板，含 `{observed}` 与 `{expected}`。
-    pub coverage_complete: String,
-    /// 部分覆盖模板，含 `{observed}` 与 `{expected}`。
-    pub coverage_partial: String,
-    /// 覆盖未知提示（无 GDELT 批次记录、旧数据或文件源）。
-    pub coverage_unknown: String,
+    /// 数据截至模板，含 `{end}`。
+    pub as_of_end: String,
+    /// 数据来源模板，含 `{origin}` 与 `{time}`。
+    pub source_note: String,
+}
+
+/// 数据新鲜度徽标文案。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FreshnessLabels {
+    /// 数据新鲜。
+    pub fresh: String,
+    /// 数据陈旧。
+    pub stale: String,
 }
 
 /// 悬停浮现文案。
@@ -162,72 +145,24 @@ pub struct StatsLabels {
 pub struct HoverLabels {
     /// 关键词标签。
     pub keywords: String,
-    /// 热度模板，含 `{percent}`。
-    pub heat: String,
-    /// 趋势标签。
-    pub trend: String,
-}
-
-/// 趋势文案。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TrendLabels {
-    /// 上升。
-    pub up: String,
-    /// 平稳。
-    pub flat: String,
-    /// 下降。
-    pub down: String,
-}
-
-/// 热点状态文案。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StateLabels {
-    /// 基线不足。
-    pub unknown: String,
-    /// 首次出现。
-    pub new: String,
-    /// 新爆发。
-    pub erupting: String,
-    /// 持续。
-    pub sustained: String,
-    /// 升温。
-    pub heating: String,
-    /// 降温。
-    pub cooling: String,
-    /// 消退。
-    pub fading: String,
-    /// 迁移。
-    pub migrated: String,
 }
 
 /// 检查器文案。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InspectorLabels {
-    /// 标题。
-    pub title: String,
     /// 关闭。
     pub close: String,
     /// 关键词。
     pub keywords: String,
-    /// 热度曲线。
-    pub heat_curve: String,
+    /// 窗口起止模板，含 `{range}`。
+    pub window: String,
     /// 来源数模板，含 `{sources}` 与 `{docs}`。
     pub sources: String,
     /// 无关键词。
     pub no_keywords: String,
     /// 关键词仅展示 Top 5，其余数量提示模板，含 `{n}`。
     pub more: String,
-    /// 历史加载中。
-    pub history_loading: String,
-    /// 历史不可用。
-    pub history_unavailable: String,
-    /// 历史数据不足。
-    pub history_insufficient: String,
-    /// 当前热度模板，含 `{percent}`。
-    pub heat_value: String,
 }
 
 /// 托盘文案。
@@ -274,10 +209,8 @@ pub struct MenuLabels {
     pub more: String,
     /// 语言子菜单。
     pub language: String,
-    /// 开启对比。
-    pub compare: String,
-    /// 关闭对比。
-    pub compare_off: String,
+    /// 浮窗点击穿透开关。
+    pub click_through: String,
 }
 
 /// 浮窗文案。
@@ -286,46 +219,12 @@ pub struct MenuLabels {
 pub struct FloatLabels {
     /// 标题。
     pub title: String,
-    /// 开关。
+    /// 打开浮窗。
     pub toggle: String,
-    /// 关闭。
+    /// 关闭浮窗。
     pub close: String,
-    /// 操作提示。
-    pub hint: String,
-}
-
-/// 窗口对比文案。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DiffLabels {
-    /// 顶栏下方摘要模板，含 `{before}`、`{after}`、`{added}`、`{removed}`、`{heated}`、`{cooled}`。
-    pub summary: String,
-    /// 计算中。
-    pub computing: String,
-    /// 入口不可用：数据源不是本地库。
-    pub unavailable: String,
-    /// 入口不可用：可用窗口不足两个。
-    pub too_few_windows: String,
-    /// 当前已是最早窗口，没有上一窗口可对比。
-    pub no_previous: String,
-    /// 对比失败模板，含 `{detail}`。
-    pub error: String,
-}
-
-/// 导出文案。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExportLabels {
-    /// 保存对话框的标题与文件类型名。
-    pub title: String,
-    /// 菜单项文本。
-    pub open: String,
-    /// 导出成功模板，含 `{path}`。
-    pub saved: String,
-    /// 入口不可用：数据源不是本地库。
-    pub unavailable: String,
-    /// 导出失败模板，含 `{detail}`。
-    pub error: String,
+    /// 源与报道数模板，含 `{sources}` 与 `{docs}`。
+    pub counts: String,
 }
 
 /// 状态与错误提示。
@@ -336,8 +235,6 @@ pub struct StatusLabels {
     pub tray_unavailable: String,
     /// 中文字体缺失。
     pub cjk_font_missing: String,
-    /// 窗口加载失败模板，含 `{detail}`。
-    pub window_error: String,
     /// 设置保存失败模板，含 `{detail}`。
     pub settings_save_failed: String,
     /// 设置读取失败并恢复默认值模板，含 `{detail}`。
@@ -361,29 +258,6 @@ pub struct StatusLabels {
 }
 
 impl Labels {
-    /// 热点状态文案。
-    pub fn state(&self, state: HotState) -> &str {
-        match state {
-            HotState::Unknown => &self.state.unknown,
-            HotState::New => &self.state.new,
-            HotState::Erupting => &self.state.erupting,
-            HotState::Sustained => &self.state.sustained,
-            HotState::Heating => &self.state.heating,
-            HotState::Cooling => &self.state.cooling,
-            HotState::Fading => &self.state.fading,
-            HotState::Migrated => &self.state.migrated,
-        }
-    }
-
-    /// 趋势文案。
-    pub fn trend(&self, trend: Trend) -> &str {
-        match trend {
-            Trend::Up => &self.trend.up,
-            Trend::Flat => &self.trend.flat,
-            Trend::Down => &self.trend.down,
-        }
-    }
-
     /// 能力不可用原因文案。
     pub fn capability_reason(&self, reason: UnavailableReason) -> &str {
         match reason {
@@ -471,8 +345,14 @@ mod tests {
         let i18n = I18n::embedded(Language::Zh).expect("加载中英文案");
         assert!(!i18n.labels().app.title.is_empty());
         assert_eq!(i18n.labels().language.zh, "中文");
-        assert_eq!(i18n.labels().state(HotState::Unknown), "基线不足");
-        assert_eq!(i18n.en.state(HotState::Unknown), "No baseline");
+        assert_eq!(i18n.labels().freshness.stale, "陈旧");
+        assert_eq!(i18n.en.freshness.stale, "Stale");
+
+        // 已移除的展示面不得留下文案章节：状态与趋势只在数据里保留。
+        assert!(zh.get("state").is_none());
+        assert!(zh.get("trend").is_none());
+        assert!(zh.get("diff").is_none());
+        assert!(zh.get("export").is_none());
     }
 
     fn collect_keys(

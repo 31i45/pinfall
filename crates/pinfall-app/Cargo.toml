@@ -10,7 +10,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-pinfall-export = { workspace = true }
 pinfall-platform = { workspace = true }
 pinfall-render = { workspace = true }
 pinfall-store = { workspace = true }
@@ -21,7 +20,6 @@ eframe = { workspace = true }
 egui = { workspace = true }
 egui-wgpu = { workspace = true }
 glam = { workspace = true }
-raw-window-handle = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

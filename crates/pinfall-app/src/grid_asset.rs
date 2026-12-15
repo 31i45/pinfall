@@ -25,11 +25,9 @@ pub enum GridSource {
     Embedded,
 }
 
-/// 已加载的网格、点阵与国家表。
+/// 已加载的点阵与国家表。
 #[derive(Debug, Clone)]
 pub struct LoadedGrid {
-    /// 解析后的资产（档位选择、尺寸断言与缩略图使用）。
-    pub asset: GridAsset,
     /// 已选档位并铺好的点阵，渲染与拾取的唯一数据源。
     pub map: DotMap,
     /// 来源。
@@ -40,28 +38,24 @@ pub struct LoadedGrid {
 pub fn load() -> Result<LoadedGrid, AppError> {
     if let Some(raw) = std::env::var_os("PINFALL_GRID") {
         let path = PathBuf::from(raw);
-        let (asset, map) = read_asset(&path)?;
         return Ok(LoadedGrid {
-            asset,
-            map,
+            map: read_map(&path)?,
             source: GridSource::File(path),
         });
     }
 
     let asset = GridAsset::decode(EMBEDDED_GRID)?;
-    let map = build_map(asset.clone(), &embedded_countries()?)?;
+    let map = build_map(asset, &embedded_countries()?)?;
     Ok(LoadedGrid {
-        asset,
         map,
         source: GridSource::Embedded,
     })
 }
 
-fn read_asset(path: &Path) -> Result<(GridAsset, DotMap), AppError> {
+fn read_map(path: &Path) -> Result<DotMap, AppError> {
     let bytes = std::fs::read(path)?;
     let asset = GridAsset::decode(&bytes)?;
-    let map = build_map(asset.clone(), &embedded_countries()?)?;
-    Ok((asset, map))
+    build_map(asset, &embedded_countries()?)
 }
 
 fn build_map(asset: GridAsset, countries: &[String]) -> Result<DotMap, AppError> {
@@ -85,9 +79,7 @@ mod tests {
 
     #[test]
     fn embedded_asset_is_two_level_pfgrid() {
-        let loaded = load().expect("默认加载内嵌正式网格");
-        assert_eq!(loaded.source, GridSource::Embedded);
-        let asset = loaded.asset;
+        let asset = GridAsset::decode(EMBEDDED_GRID).expect("内嵌正式网格可解码");
         asset.validate().expect("内嵌正式网格结构合法");
         assert_eq!(asset.levels.len(), 2);
         assert_eq!(asset.levels[0].cell_deg_milli, 1_000);
@@ -124,7 +116,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("创建临时目录");
         let path = dir.join("corrupt.grid.bin");
         std::fs::write(&path, b"not a pfgrid asset").expect("写入损坏文件");
-        assert!(read_asset(&path).is_err(), "损坏资产必须显式报错");
+        assert!(read_map(&path).is_err(), "损坏资产必须显式报错");
         std::fs::remove_file(&path).expect("清理临时文件");
         std::fs::remove_dir(&dir).expect("清理临时目录");
     }

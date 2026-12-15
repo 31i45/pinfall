@@ -45,6 +45,9 @@ impl LanguageSetting {
 }
 
 /// 持久化设置。
+///
+/// 新增字段一律通过容器级 `serde(default)` 向后兼容：旧版本只写了 `language` 的文件
+/// 仍可读取，缺省字段回落为默认值。设置 v2 的统一迁移留到 M4.2。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Settings {
@@ -52,6 +55,10 @@ pub struct Settings {
     pub language: LanguageSetting,
     /// 浮窗左上角的 egui 逻辑点坐标；`None` 表示从未拖动过，由界面吸附主窗。
     pub float_position: Option<[f32; 2]>,
+    /// 浮窗是否打开；默认关闭，不强行占桌面。
+    pub float_open: bool,
+    /// 浮窗是否点击穿透；默认关闭，保证双击能回到主窗。
+    pub float_click_through: bool,
 }
 
 /// 设置读写错误。
@@ -202,6 +209,8 @@ mod tests {
         let settings = Settings {
             language: LanguageSetting::Zh,
             float_position: Some([320.0, 240.0]),
+            float_open: true,
+            float_click_through: true,
         };
         Settings::default().save(&path).expect("保存默认设置");
         settings.save(&path).expect("替换已有设置");
@@ -209,6 +218,8 @@ mod tests {
         assert!(loaded.warning.is_none());
         assert_eq!(loaded.settings, settings);
         assert_eq!(loaded.settings.float_position, Some([320.0, 240.0]));
+        assert!(loaded.settings.float_open);
+        assert!(loaded.settings.float_click_through);
 
         let missing = dir.join("absent.json");
         let loaded = Settings::load(&missing);
@@ -262,6 +273,8 @@ mod tests {
         let settings = Settings {
             language: LanguageSetting::Zh,
             float_position: None,
+            float_open: false,
+            float_click_through: false,
         };
         settings.save(&path).expect("保存初始设置");
 
@@ -292,6 +305,9 @@ mod tests {
         assert!(loaded.warning.is_none(), "旧版设置不得触发警告");
         assert_eq!(loaded.settings.language, LanguageSetting::Zh);
         assert_eq!(loaded.settings.float_position, None);
+        // 旧文件没有浮窗字段：必须回落为「关闭、不穿透」，而不是解析失败。
+        assert!(!loaded.settings.float_open);
+        assert!(!loaded.settings.float_click_through);
 
         std::fs::remove_dir_all(&dir).expect("清理临时目录");
     }

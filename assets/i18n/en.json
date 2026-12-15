@@ -3,13 +3,6 @@
     "title": "Pinfall"
   },
   "time": {
-    "day": "Day",
-    "week": "Week",
-    "month": "Month",
-    "prev": "Previous window",
-    "next": "Next window",
-    "play": "Start replay",
-    "pause": "Pause replay",
     "range": "{start} → {end} UTC"
   },
   "legend": {
@@ -23,44 +16,23 @@
   "stats": {
     "empty_window": "No signal in this window",
     "demo_notice": "Demo data covers 2026-12-10 (UTC) only",
-    "data_as_of": "Data as of {time} · {origin}",
-    "sample_grid": "Sample map · 10° resolution",
-    "coverage_complete": "Coverage complete · GDELT batches {observed}/{expected}",
-    "coverage_partial": "Partial coverage · GDELT batches {observed}/{expected}",
-    "coverage_unknown": "Coverage unknown · no GDELT batch record"
+    "as_of_end": "Data through {end}",
+    "source_note": "Source {origin} · generated {time}"
+  },
+  "freshness": {
+    "fresh": "Fresh",
+    "stale": "Stale"
   },
   "hover": {
-    "keywords": "Keywords",
-    "heat": "Heat {percent}",
-    "trend": "Trend"
-  },
-  "trend": {
-    "up": "↑ Rising",
-    "flat": "→ Flat",
-    "down": "↓ Falling"
-  },
-  "state": {
-    "unknown": "No baseline",
-    "new": "New",
-    "erupting": "Erupting",
-    "sustained": "Sustained",
-    "heating": "Heating",
-    "cooling": "Cooling",
-    "fading": "Fading",
-    "migrated": "Migrated"
+    "keywords": "Keywords"
   },
   "inspector": {
-    "title": "Place detail",
     "close": "Close",
-    "keywords": "Keywords",
-    "heat_curve": "Heat curve",
+    "window": "Window {range}",
     "sources": "{sources} sources · {docs} reports",
+    "keywords": "Keywords",
     "no_keywords": "No keywords",
-    "more": "{n} more",
-    "history_loading": "Loading history…",
-    "history_unavailable": "History windows unavailable",
-    "history_insufficient": "Not enough history",
-    "heat_value": "Current heat {percent}"
+    "more": "{n} more"
   },
   "tray": {
     "tooltip": "Pinfall · World heat watch",
@@ -80,34 +52,17 @@
   "menu": {
     "more": "More",
     "language": "Language",
-    "compare": "Compare with previous window",
-    "compare_off": "Turn off compare"
+    "click_through": "Float click-through"
   },
   "float": {
     "title": "Pinfall float",
     "toggle": "Float",
     "close": "Close float",
-    "hint": "Drag to move · double-click to snap"
-  },
-  "diff": {
-    "summary": "Compare {before} → {after} · {added} added · {removed} gone · {heated} heating · {cooled} cooling",
-    "computing": "Computing…",
-    "unavailable": "This source has no history store; compare unavailable",
-    "too_few_windows": "Fewer than two saved windows",
-    "no_previous": "This is the earliest window; there is no previous window to compare",
-    "error": "Diff failed: {detail}"
-  },
-  "export": {
-    "title": "Export",
-    "open": "Export current snapshot",
-    "saved": "Exported: {path}",
-    "unavailable": "Export needs a local library",
-    "error": "Export failed: {detail}"
+    "counts": "{sources} sources · {docs} reports"
   },
   "status": {
     "tray_unavailable": "System tray unavailable: {detail}",
     "cjk_font_missing": "No CJK font found; switched to English UI",
-    "window_error": "Failed to load window: {detail}",
     "settings_save_failed": "Failed to save settings: {detail}",
     "settings_load_failed": "Settings could not be read; defaults restored: {detail}",
     "live_loading": "Collecting live news…",

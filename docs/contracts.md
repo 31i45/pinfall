@@ -11,8 +11,8 @@
    `fixtures/heatfield.v3.sample.json`、`fixtures/world.grid.sample.bin` 为**只读共享契约**。
    `assets/heat.config.v1.json` 与 `fixtures/heatfield.sample.json` 保留为**显式拒绝用例**，不得修改、不得手工编辑。
 2. 并行会话只能在归属 crate 内新增文件；所需依赖已全部写入 `[workspace.dependencies]`，直接 `dep.workspace = true` 引用，**不得指定版本、不得新增依赖**。
-3. 依赖方向严格单向：`pinfall-types` ← 其他全部；`ingest/geo/keywords → heat → pipeline → store → export`（`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产文件 → render ← app`；`export → render（pure，不带 gpu）`；`platform ← app`；`store/export ← app`（桌面端只读快照，不引入 pipeline）。禁止反向或环状引用。
-4. `app` 是唯一组合根：允许依赖 `store`、`export`、`render`、`platform`，并负责构造具体后端；`render` 不得依赖 `app`、`store` 或 `pipeline`；`pipeline` 不得依赖 `app` 或 `render`。UI 取数与渲染之间只传 `HeatField`/渲染输入。
+3. 依赖方向严格单向：`pinfall-types` ← 其他全部；`ingest/geo/keywords → heat → pipeline → store → export`（`cli` 依赖数据管线、`store` 与 `export`）；`mapgen → 资产文件 → render ← app`；`export → render（pure，不带 gpu）`；`platform ← app`；`store ← app`（桌面端只读快照，不引入 pipeline；`export` 只由 `cli` 使用）。禁止反向或环状引用。
+4. `app` 是唯一组合根：允许依赖 `store`、`render`、`platform`，并负责构造具体后端；`render` 不得依赖 `app`、`store` 或 `pipeline`；`pipeline` 不得依赖 `app` 或 `render`。UI 取数与渲染之间只传 `HeatField`/渲染输入。桌面端不提供导出入口（`pinfall-export` 只随 `cli` 链接）。
 5. 采集层禁止引入 async 运行时（`tokio` 等），统一 `ureq` 同步 HTTP。
 6. 失败必须显式返回错误：网络、解析、数据缺失、版本不符都不得静默降级、不得伪造数据。
 7. 不新增第三方依赖；四段算法版本、schema v3 与配置 schema 2 的迁移不得引入新的序列化或统计依赖。
